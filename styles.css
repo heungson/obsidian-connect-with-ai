@@ -163,6 +163,28 @@ button.codex-response-selection-action[hidden] {
   overflow: auto;
   user-select: text;
 }
+.codex-approval p,
+.codex-approval summary,
+.codex-approval pre {
+  overflow-wrap: anywhere;
+}
+.codex-approval details > pre {
+  white-space: pre-wrap;
+  max-height: 32vh;
+  overflow: auto;
+  user-select: text;
+}
+.codex-approval-previews {
+  max-height: 40vh;
+  overflow: auto;
+}
+.codex-approval-previews details > pre {
+  max-height: none;
+}
+.codex-approval .codex-actions {
+  justify-content: flex-end;
+  margin-top: 12px;
+}
 .codex-message table {
   display: block;
   overflow: auto;

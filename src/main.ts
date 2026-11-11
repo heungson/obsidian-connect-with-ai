@@ -370,6 +370,7 @@ class RequestModal extends Modal {
     public message: ClientRequest,
     private reply: (result: Record<string, unknown>) => void,
     private finished: () => void,
+    private item?: ChatItem,
   ) {
     super(app);
   }
@@ -396,10 +397,18 @@ class RequestModal extends Modal {
     const message = this.message;
     const method = message.method;
     const p = jsonRecord(message.params);
+    if (
+      method !== "item/tool/requestUserInput" &&
+      method !== "mcpServer/elicitation/request"
+    ) {
+      this.showApproval(p);
+      return;
+    }
+    const provider = jsonText(p.providerLabel, "Codex");
     this.titleEl.setText(
       method === "item/tool/requestUserInput"
-        ? `${jsonText(p.providerLabel, "Codex")} needs your input`
-        : `${jsonText(p.providerLabel, "Codex")} requests approval`,
+        ? `${provider} needs your input`
+        : `${provider} requests approval`,
     );
     this.contentEl.createEl("p", {
       text:
@@ -580,35 +589,148 @@ class RequestModal extends Modal {
           text: "This verification format is not supported. Cancel and complete it in Codex CLI.",
         });
       detail(this.contentEl, "Request details", JSON.stringify(p, null, 2));
-    } else {
-      if (typeof p.command === "string")
-        this.contentEl.createEl("pre", {
-          text: p.command,
-          cls: "codex-inspect",
-        });
-      if (typeof p.cwd === "string")
-        this.contentEl.createEl("p", { text: `Working directory: ${p.cwd}` });
-      const input = jsonRecord(p.input);
-      if (typeof input.file_path === "string")
-        this.contentEl.createEl("p", { text: `File: ${input.file_path}` });
-      detail(this.contentEl, "Full request", JSON.stringify(p, null, 2));
-      button(
-        this.contentEl,
-        method === "item/permissions/requestApproval"
-          ? "Grant for this turn"
-          : "Allow once",
-        () => {
-          if (method === "item/permissions/requestApproval") {
-            const permissions: Record<string, unknown> = {};
-            const requested = jsonRecord(p.permissions);
-            for (const key of ["network", "fileSystem"])
-              if (requested[key] != null) permissions[key] = requested[key];
-            this.respond({ permissions, scope: "turn" });
-          } else this.respond({ decision: "accept" });
-        },
-      );
     }
     button(this.contentEl, "Cancel / deny", () => this.respond(this.deny()));
+  }
+  private showApproval(p: Record<string, unknown>) {
+    const method = this.message.method;
+    const provider = jsonText(p.providerLabel, "Codex");
+    const tool = jsonText(p.tool);
+    const input = jsonRecord(p.input);
+    const patch = method === "item/fileChange/requestApproval";
+    const claudeEdit =
+      method === "claude/tool/requestApproval" &&
+      ["Edit", "MultiEdit", "Write"].includes(tool);
+    const command = jsonText(p.command) || jsonText(this.item?.command);
+    const network = jsonRecord(p.networkApprovalContext);
+    const grant = method === "item/permissions/requestApproval";
+    const reason = jsonText(p.reason) || jsonText(p.message);
+    const permissions: Record<string, unknown> = {};
+    let title = `${provider} requests approval`;
+    let allow = "Allow once";
+    this.contentEl.addClass("codex-approval");
+
+    if (reason) this.contentEl.createEl("p", { text: reason });
+    if (patch || claudeEdit) {
+      title = `Review ${provider} file changes`;
+      allow = "Allow changes once";
+      this.showFileChanges(patch, tool, input);
+    } else if (p.networkApprovalContext != null) {
+      title = `Allow ${provider} network access?`;
+      allow = "Allow network access once";
+      const host = jsonText(network.host, "Unknown host");
+      const protocol = jsonText(network.protocol);
+      this.contentEl.createEl("p", {
+        text: protocol ? `${host} (${protocol})` : host,
+      });
+    } else if (grant) {
+      title = `Grant ${provider} additional permissions?`;
+      allow = "Grant for this turn";
+      const requested = jsonRecord(p.permissions);
+      for (const key of ["network", "fileSystem"])
+        if (requested[key] != null) permissions[key] = requested[key];
+      this.contentEl.createEl("p", {
+        text: "These permissions apply to actions during this turn.",
+      });
+      this.contentEl.createEl("pre", {
+        cls: "codex-inspect",
+        text: JSON.stringify(permissions, null, 2),
+      });
+    } else if (method === "item/commandExecution/requestApproval" || command) {
+      title = `Allow ${provider} to run a command?`;
+      allow = "Run command once";
+      const cwd = jsonText(p.cwd) || jsonText(this.item?.cwd);
+      if (cwd)
+        this.contentEl.createEl("p", { text: `Working directory: ${cwd}` });
+      if (p.additionalPermissions != null)
+        detail(
+          this.contentEl,
+          "Additional permissions for this command",
+          JSON.stringify(p.additionalPermissions, null, 2),
+        ).open = true;
+      if (command) {
+        const preview = detail(this.contentEl, "Command to run", command);
+        preview.open = command.length <= 160 && !/[\r\n]/.test(command);
+      } else {
+        this.contentEl.createEl("p", { text: "Command preview unavailable." });
+      }
+    } else {
+      if (tool) this.contentEl.createEl("p", { text: `Tool: ${tool}` });
+      if (typeof input.file_path === "string")
+        this.contentEl.createEl("p", { text: `File: ${input.file_path}` });
+    }
+    this.titleEl.setText(title);
+    detail(this.contentEl, "Full request", JSON.stringify(p, null, 2));
+    const actions = this.contentEl.createDiv({ cls: "codex-actions" });
+    button(actions, "Deny", () => this.respond(this.deny()));
+    button(actions, allow, () =>
+      this.respond(
+        grant ? { permissions, scope: "turn" } : { decision: "accept" },
+      ),
+    );
+  }
+  private showFileChanges(
+    patch: boolean,
+    tool: string,
+    input: Record<string, unknown>,
+  ) {
+    const previews = this.contentEl.createDiv({
+      cls: "codex-approval-previews",
+    });
+    if (patch) {
+      const changes =
+        this.item?.type === "fileChange" ? this.item.changes : undefined;
+      for (const change of changes ?? []) {
+        const path = jsonText(change.path, "Unknown file");
+        const kind = jsonRecord(change.kind);
+        const movePath = jsonText(kind.movePath);
+        const label = movePath
+          ? `Move ${path} → ${movePath}`
+          : kind.type === "add"
+            ? `Create ${path}`
+            : kind.type === "delete"
+              ? `Delete ${path}`
+              : path;
+        const diff = jsonText(change.diff) || "No text diff provided.";
+        detail(previews, label, diff).open = true;
+      }
+      if (!changes?.length)
+        previews.createEl("p", { text: "File change preview unavailable." });
+      return;
+    }
+
+    previews.createEl("p", {
+      text: `File: ${jsonText(input.file_path, "Unknown file")}`,
+    });
+    if (tool === "Write" && typeof input.content === "string") {
+      detail(previews, "Proposed file contents", input.content).open = true;
+      return;
+    }
+    const edits = Array.isArray(input.edits)
+      ? input.edits.map(jsonRecord)
+      : [input];
+    let hasPreview = false;
+    for (const edit of edits) {
+      if (
+        typeof edit.old_string !== "string" ||
+        typeof edit.new_string !== "string"
+      )
+        continue;
+      hasPreview = true;
+      const preview = previews.createEl("details");
+      preview.open = true;
+      preview.createEl("summary", {
+        text: edit.replace_all
+          ? "Replace all occurrences"
+          : "Proposed replacement",
+      });
+      preview.createEl("strong", { text: "Before" });
+      preview.createEl("pre", { text: edit.old_string });
+      preview.createEl("strong", { text: "After" });
+      preview.createEl("pre", { text: edit.new_string });
+    }
+    if (!hasPreview)
+      previews.createEl("p", { text: "File change preview unavailable." });
   }
   onClose() {
     if (!this.answered) {
@@ -3070,6 +3192,7 @@ class CodexView extends ItemView {
         this.requestModal = undefined;
         this.showRequest();
       },
+      this.items.get(jsonText(m.params.itemId)),
     );
     this.requestModal.open();
   }

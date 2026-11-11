@@ -857,7 +857,7 @@ test("approval dismiss denies once; resolved requests do not send duplicate deni
   });
   await flush();
   assert.match(document.querySelector(".modal")!.textContent!, /echo safe/);
-  click("Cancel / deny");
+  click("Deny");
   assert.deepEqual(h.client.responses, [
     { id: 12, result: { decision: "decline" } },
   ]);
@@ -876,6 +876,75 @@ test("approval dismiss denies once; resolved requests do not send duplicate deni
     params: { threadId: "another-thread", permissions: {} },
   });
   assert.equal(h.client.rejected[0].id, 14);
+});
+test("Codex approvals show the proposed patch or the shell command they actually authorize", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  await h.view.ensureThread();
+  event(h.client, "item/started", {
+    threadId: "thread-1",
+    item: {
+      id: "note-patch",
+      type: "fileChange",
+      status: "inProgress",
+      changes: [
+        {
+          path: "/vault/FDE.md",
+          diff: "-Before\n+After",
+          kind: { type: "update" },
+        },
+      ],
+    },
+  });
+  h.client.emit("request", {
+    id: 31,
+    method: "item/fileChange/requestApproval",
+    params: { threadId: "thread-1", itemId: "note-patch" },
+  });
+  await flush();
+  let modal = document.querySelector(".modal")!;
+  assert.match(modal.textContent!, /Review Codex file changes/);
+  assert.equal(
+    modal.querySelector("details[open] summary")?.textContent,
+    "/vault/FDE.md",
+  );
+  assert.equal(
+    modal.querySelector("details[open] pre")?.textContent,
+    "-Before\n+After",
+  );
+  click("Allow changes once");
+  assert.deepEqual(h.client.responses.at(-1), {
+    id: 31,
+    result: { decision: "accept" },
+  });
+
+  const command = "powershell -Command @'\nNote contents\n'@";
+  h.client.emit("request", {
+    id: 32,
+    method: "item/commandExecution/requestApproval",
+    params: {
+      threadId: "thread-1",
+      command,
+      cwd: "/vault",
+      reason: "Save the note",
+    },
+  });
+  await flush();
+  modal = document.querySelector(".modal")!;
+  assert.match(modal.textContent!, /Allow Codex to run a command\?/);
+  assert.match(modal.textContent!, /Working directory: \/vault/);
+  const commandDetails = modal.querySelector("details")!;
+  assert.equal(commandDetails.open, false);
+  assert.equal(
+    commandDetails.querySelector("summary")?.textContent,
+    "Command to run",
+  );
+  assert.equal(commandDetails.querySelector("pre")?.textContent, command);
+  click("Run command once");
+  assert.deepEqual(h.client.responses.at(-1), {
+    id: 32,
+    result: { decision: "accept" },
+  });
 });
 test("structured user input submits selected answer; permission grant is scoped to turn", async (t) => {
   const h = await harness();
@@ -1127,20 +1196,31 @@ test("Claude approval shows provider/file target and multi-select question retur
     params: {
       threadId: "thread-1",
       providerLabel: "Claude Code",
-      tool: "Write",
-      input: { file_path: "/vault/A.md" },
+      tool: "Edit",
+      input: {
+        file_path: "/vault/A.md",
+        old_string: "Before",
+        new_string: "After",
+      },
     },
   });
   await flush();
   assert.match(
     document.querySelector(".modal")!.textContent!,
-    /Claude Code requests approval/,
+    /Review Claude Code file changes/,
   );
   assert.match(
     document.querySelector(".modal")!.textContent!,
     /File: \/vault\/A.md/,
   );
-  click("Cancel / deny");
+  assert.deepEqual(
+    Array.from(
+      document.querySelectorAll(".modal details[open] pre"),
+      (el) => el.textContent,
+    ),
+    ["Before", "After"],
+  );
+  click("Deny");
   h.client.emit("request", {
     id: 22,
     method: "item/tool/requestUserInput",
