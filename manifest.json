@@ -1,9 +1,9 @@
 {
   "id": "connect-with-ai",
   "name": "Connect with AI",
-  "version": "0.5.6",
+  "version": "0.5.7",
   "minAppVersion": "1.8.0",
-  "description": "Chat with Codex or Claude Code in your Obsidian sidebar. Attach notes, approve tool actions, and resume saved sessions.",
+  "description": "Chat with Codex or Claude Code in your sidebar. Attach notes, approve tool actions, and resume saved sessions.",
   "author": "Connect with AI contributors",
   "isDesktopOnly": true
 }
