@@ -54,5 +54,5 @@ for (const file of [
 ])
   copyFileSync(file, join(destination, file));
 console.log(
-  `Installed: ${destination}\nIn Obsidian: Settings → Community plugins → enable Codex (reload Obsidian if needed). Settings and other plugins were not changed.`,
+  `Installed: ${destination}\nIn Obsidian: Settings → Community plugins → enable ${manifest.name} (reload Obsidian if needed). Settings and other plugins were not changed.`,
 );

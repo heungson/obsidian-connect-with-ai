@@ -1,4 +1,4 @@
-# Obsidian Codex + Claude Code
+# Connect with AI
 
 A native, dockable Obsidian desktop chat for **Codex CLI or Claude Code CLI**, using your installed executable and existing provider login. Attach notes, selections, text files, and images; stream Markdown; handle tool approvals; resume saved conversations; and export answers to notes.
 
@@ -11,15 +11,15 @@ This unofficial community integration is independent of OpenAI, Anthropic, and O
 Requires Obsidian desktop 1.8+ and at least one installed, authenticated CLI. Tested with **Codex CLI 0.164.0**, **Claude Code 2.1.312**, and the pinned **Claude Agent SDK 0.3.312**. Codex app-server uses experimental APIs; CLI/SDK changes may require a compatible plugin update.
 
 1. Check `codex --version` or `claude --version` in a terminal. Complete your provider's normal terminal login if needed. No API key or password is entered in the plugin.
-2. Install from the Obsidian Community plugins directory once the plugin is published, or download `main.js`, `manifest.json`, and `styles.css` from the matching GitHub release into `<vault>/.obsidian/plugins/codex-agent-chat/`.
-3. Enable **Settings → Community plugins → Codex**. If upgrading from the earlier manual installation, disable the old Codex plugin first. The new plugin copies the old settings on first launch; the original settings remain in place.
-4. Open **Codex: Open chat**. The **model · effort** control opens the reasoning selector; click the model name inside it to choose a provider or model. The adjacent **Work/Plan · permissions** picker contains mode and permissions. Read-only is the default for a newly selected provider.
+2. Install from the Obsidian Community plugins directory once the plugin is published, or download `main.js`, `manifest.json`, and `styles.css` from the matching GitHub release into `<vault>/.obsidian/plugins/connect-with-ai/`.
+3. Enable **Settings → Community plugins → Connect with AI**. If you used an earlier Codex plugin, disable it and keep its files until the new plugin has copied your settings on first launch.
+4. Open **Connect with AI: Open chat**. The **model · effort** control opens the reasoning selector; click the model name inside it to choose a provider or model. The adjacent **Work/Plan · permissions** picker contains mode and permissions. Read-only is the default for a newly selected provider.
 
 Each provider keeps its own model, effort, permission mode, and last conversation. Switching clears the composer and attachments and restores the selected provider's history. Finish or stop a running turn before switching. Existing Codex settings/history remain available.
 
 Executable paths and the working-folder override are saved separately for macOS, Windows, and Linux. When upgrading a synced vault, recognizable legacy paths are retained for their original OS; the current OS uses local CLI discovery and the current vault folder until you set its own overrides.
 
-If a GUI app cannot find a CLI, run `which codex` / `which claude` on macOS or Linux, or `where.exe codex` / `where.exe claude` on Windows, and put the **absolute executable path** into **Settings → Codex**. Blank uses discovery for the current OS. A leading `~` expands to your home folder. Executable settings accept a path, not a shell command or arguments. A missing explicit override reports an error so a typo does not select a different installation. Discovery uses OS-specific locations: Homebrew and Codex.app on macOS, user-local/system bins on Linux, and user-local bins, npm, and the OpenAI Codex install folder on Windows. Known Windows npm `codex.cmd` / `claude.cmd` launchers resolve to their package JavaScript entry and a real Node.js executable; arbitrary shell shims are rejected with guidance. Native CLI installs do not need a separate Node.js runtime. Windows and Linux paths/launches have regression coverage; live desktop verification was performed on macOS.
+If a GUI app cannot find a CLI, run `which codex` / `which claude` on macOS or Linux, or `where.exe codex` / `where.exe claude` on Windows, and put the **absolute executable path** into **Settings → Connect with AI**. Blank uses discovery for the current OS. A leading `~` expands to your home folder. Executable settings accept a path, not a shell command or arguments. A missing explicit override reports an error so a typo does not select a different installation. Discovery uses OS-specific locations: Homebrew and Codex.app on macOS, user-local/system bins on Linux, and user-local bins, npm, and the OpenAI Codex install folder on Windows. Known Windows npm `codex.cmd` / `claude.cmd` launchers resolve to their package JavaScript entry and a real Node.js executable; arbitrary shell shims are rejected with guidance. Native CLI installs do not need a separate Node.js runtime. Windows and Linux paths/launches have regression coverage; live desktop verification was performed on macOS.
 
 To build and install from source without downloading the SDK's optional native CLI packages:
 
@@ -37,7 +37,7 @@ The installer copies the runtime files and license/notices, backs up earlier plu
 The header uses a pencil-in-square icon for **New conversation** and a clock-arrow icon for **Conversation history**. Hover for labels; both remain keyboard-accessible.
 
 - **+ → Attach active note** attaches a snapshot of the active note, including unsaved editor text.
-- **Select a passage → Attach selection**: a direct button appears beside `+` while note text is selected. It supports source text, Live Preview rendered blocks, and reading view. In the editor, you can also right-click → **Attach selection to chat**, use **+ → Attach selection**, or run **Codex: Attach selection to chat**. You can assign that command a shortcut under **Settings → Hotkeys**.
+- **Select a passage → Attach selection**: a direct button appears beside `+` while note text is selected. It supports source text, Live Preview rendered blocks, and reading view. In the editor, you can also right-click → **Attach selection to chat**, use **+ → Attach selection**, or run **Connect with AI: Attach selection to chat**. You can assign that command a shortcut under **Settings → Hotkeys**.
 - Selection attachments show the source note, a line range when reliable, and an excerpt summary. Click the excerpt to inspect the exact text before sending; `×` removes it. Selection attaches a snapshot, not the whole note. Deselecting or selecting chat/UI text does not reuse an old note selection.
 - **+ → Attach file or image** selects a vault text file or image. PNG/JPEG/WebP/GIF images are limited to eight per message, each under 10 MiB. Codex checks model-advertised image support; Claude images are sent as typed image blocks.
 - Paste a clipboard image into the chat composer to attach it. The image is saved in the vault using Obsidian's configured attachment location.
@@ -128,7 +128,7 @@ npm ci --omit=optional
 npm rebuild esbuild
 npm run check          # typecheck, production builds, transport/adapter/view tests
 npm run dev            # watch the plugin
-npm run bundle         # dist/codex-agent-chat-0.5.5.zip
+npm run bundle         # dist/connect-with-ai-0.5.6.zip
 ```
 
 `npm ci --omit=optional` avoids downloading Anthropic's optional native CLI packages. Rebuilding esbuild supplies its own platform build executable. The JavaScript SDK is embedded in `main.js` with scoped Node timers/AbortSignal for Electron; it never replaces renderer globals. No native CLI binary is embedded or silently downloaded at runtime.

@@ -10,7 +10,7 @@ const main = {
   outfile: "main.js",
   sourcemap: production ? false : "inline",
   minify: false,
-  banner: { js: "/* Obsidian Codex + Claude Code | plugin source MIT */" },
+  banner: { js: "/* Connect with AI | plugin source MIT */" },
 };
 const runtime = {
   entryPoints: ["src/claude-sdk-runtime.ts"],

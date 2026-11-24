@@ -94,7 +94,7 @@ export class CodexClient extends EventEmitter {
         {
           clientInfo: {
             name: "obsidian_codex",
-            title: "Obsidian Codex",
+            title: "Connect with AI",
             version: "0.2.0",
           },
           capabilities: { experimentalApi: true },

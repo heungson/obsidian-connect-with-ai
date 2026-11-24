@@ -546,32 +546,41 @@ test("plugin migrates synced foreign paths before client creation and saves loca
   );
   assert.deepEqual(h.app.savedSettings.platformPaths[foreignPlatform], foreign);
 });
-test("community plugin copies legacy settings once without changing the original", async () => {
-  host = await hostPromise;
-  setupDOM();
-  const original = JSON.stringify({ model: "saved-model", effort: "high" });
-  const app: any = {
-    vault: {
-      configDir: ".obsidian",
-      adapter: {
-        exists: async (path: string) =>
-          path === ".obsidian/plugins/obsidian-codex/data.json",
-        read: async () => original,
+for (const previousId of ["codex-agent-chat", "obsidian-codex"]) {
+  test(`copies settings from ${previousId} only when the new plugin has no saved settings`, async () => {
+    host = await hostPromise;
+    setupDOM();
+    const original = JSON.stringify({ model: "saved-model", effort: "high" });
+    const app: any = {
+      vault: {
+        configDir: ".obsidian",
+        adapter: {
+          exists: async (path: string) =>
+            path === `.obsidian/plugins/${previousId}/data.json` ||
+            path === ".obsidian/plugins/obsidian-codex/data.json",
+          read: async (path: string) => {
+            assert.equal(path, `.obsidian/plugins/${previousId}/data.json`);
+            return original;
+          },
+        },
       },
-    },
-    workspace: { on: () => ({}), offref: () => {} },
-  };
-  const plugin = new host.CodexPlugin(app);
-  plugin.manifest = { id: "codex-agent-chat" };
-  plugin.loadData = async () => null;
-  await plugin.onload();
-  assert.equal(plugin.settings.model, "saved-model");
-  assert.equal(app.savedSettings.model, "saved-model");
-  assert.equal(
-    original,
-    JSON.stringify({ model: "saved-model", effort: "high" }),
-  );
-});
+      workspace: { on: () => ({}), offref: () => {} },
+    };
+    const plugin = new host.CodexPlugin(app);
+    plugin.manifest = { id: "connect-with-ai" };
+    plugin.loadData = async () => null;
+    await plugin.onload();
+    assert.equal(plugin.settings.model, "saved-model");
+    assert.equal(app.savedSettings.model, "saved-model");
+
+    app.vault.adapter.exists = async () => assert.fail("Checked legacy settings again");
+    const reopened = new host.CodexPlugin(app);
+    reopened.manifest = plugin.manifest;
+    reopened.loadData = async () => app.savedSettings;
+    await reopened.onload();
+    assert.equal(reopened.settings.model, "saved-model");
+  });
+}
 test("compact pickers retain choices, dismiss with keyboard/outside focus, and close while busy", async (t) => {
   const h = await harness();
   t.after(() => h.view.onClose());

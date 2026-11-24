@@ -854,22 +854,24 @@ export default class CodexPlugin extends Plugin {
   client!: CodexClient | ClaudeClient;
   async onload() {
     let saved: unknown = await this.loadData();
-    if (saved == null && this.manifest?.id === "codex-agent-chat") {
-      const legacy = normalizePath(
-        `${this.app.vault.configDir}/plugins/obsidian-codex/data.json`,
-      );
-      if (await this.app.vault.adapter.exists(legacy)) {
+    if (saved == null && this.manifest?.id === "connect-with-ai") {
+      for (const id of ["codex-agent-chat", "obsidian-codex"]) {
+        const legacy = normalizePath(
+          `${this.app.vault.configDir}/plugins/${id}/data.json`,
+        );
+        if (!(await this.app.vault.adapter.exists(legacy))) continue;
         try {
           saved = JSON.parse(
             await this.app.vault.adapter.read(legacy),
           ) as unknown;
           new Notice(
-            "Codex settings were copied from the previous installation. Disable the old Codex plugin to avoid duplicate panels.",
+            "Settings were copied from the previous installation. Disable the old plugin to avoid duplicate panels.",
           );
+          break;
         } catch (error) {
-          console.error("Could not migrate previous Codex settings", error);
+          console.error("Could not migrate previous plugin settings", error);
           new Notice(
-            "Could not copy previous Codex settings. The original settings are unchanged.",
+            "Could not copy settings from the previous installation.",
           );
         }
       }
@@ -879,7 +881,7 @@ export default class CodexPlugin extends Plugin {
     this.client = this.createClient();
     this.registerView(VIEW, (leaf) => new CodexView(leaf, this));
     this.addSettingTab(new CodexSettingsTab(this.app, this));
-    this.addRibbonIcon("bot", "Open Codex", () => void this.open());
+    this.addRibbonIcon("bot", "Open Connect with AI", () => void this.open());
     this.addCommand({
       id: "open",
       name: "Open chat",
@@ -3558,7 +3560,7 @@ class CodexView extends ItemView {
       const rawFolder = this.plugin.settings.exportFolder.trim();
       if (isAbsolute(rawFolder))
         throw new Error(
-          "Choose a vault-relative export folder in Settings → Codex.",
+          "Choose a vault-relative export folder in Settings → Connect with AI.",
         );
       const folder = normalizePath(rawFolder);
       if (
@@ -3568,7 +3570,7 @@ class CodexView extends ItemView {
         isAbsolute(folder)
       )
         throw new Error(
-          "Choose a vault-relative export folder in Settings → Codex.",
+          "Choose a vault-relative export folder in Settings → Connect with AI.",
         );
       if (!this.app.vault.getAbstractFileByPath(folder))
         await this.app.vault.createFolder(folder);

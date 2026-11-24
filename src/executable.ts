@@ -154,7 +154,7 @@ export function findExecutable(
   throw new Error(
     configured.trim()
       ? `${program} executable is not an accessible regular file: ${configured}. Correct its local path, or clear the setting to auto-detect.`
-      : `${program} CLI not found. Install it and sign in in a terminal, then set its absolute executable path in Settings → Codex.`,
+      : `${program} CLI not found. Install it and sign in in a terminal, then set its absolute executable path in Settings → Connect with AI.`,
   );
 }
 export interface CliLaunch {

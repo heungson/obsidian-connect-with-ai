@@ -1,9 +1,9 @@
 {
-  "id": "codex-agent-chat",
-  "name": "Codex",
-  "version": "0.5.5",
+  "id": "connect-with-ai",
+  "name": "Connect with AI",
+  "version": "0.5.6",
   "minAppVersion": "1.8.0",
-  "description": "Chat with local Codex or Claude Code CLI using notes, streamed responses, approvals, and saved sessions.",
-  "author": "Obsidian Codex contributors",
+  "description": "Chat with Codex or Claude Code in your Obsidian sidebar. Attach notes, approve tool actions, and resume saved sessions.",
+  "author": "Connect with AI contributors",
   "isDesktopOnly": true
 }
