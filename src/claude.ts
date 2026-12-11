@@ -292,12 +292,27 @@ export class ClaudeClient extends EventEmitter {
     try {
       const q = this.metadataQuery();
       await this.timed(q.supportedModels(), 30000, "Claude initialization");
+      const account = await this.timed(q.accountInfo(), 30000, "Claude account");
+      if (
+        account.apiProvider === "firstParty" &&
+        account.tokenSource === "none" &&
+        (!account.apiKeySource || account.apiKeySource === "none") &&
+        !account.email &&
+        !account.subscriptionType
+      )
+        throw new Error(
+          "Claude Code is signed out. Sign in with Claude Code or configure API access, then reconnect.",
+        );
       if (gen !== this.generation)
         throw new Error("Claude connection replaced");
       this.ready = true;
-      this.emit("status", "Connected");
+      this.emit("status", "Claude Code CLI ready");
     } catch (error) {
       if (gen === this.generation) this.closeInspection();
+      if (error instanceof Error && /unknown option ['"]?--/i.test(error.message))
+        throw new Error(
+          "This CLI does not support the required options. Update Claude Code or select a compatible executable in settings, then reconnect.",
+        );
       throw error;
     }
   }

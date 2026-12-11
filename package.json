@@ -1,6 +1,6 @@
 {
   "name": "obsidian-connect-with-ai",
-  "version": "0.5.8",
+  "version": "0.5.9",
   "private": true,
   "description": "Native Obsidian desktop chat for Codex and Claude Code CLI",
   "scripts": {

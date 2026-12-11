@@ -129,6 +129,17 @@ test("missing executable fails without unhandled child errors", async (t) => {
   t.after(() => c.disconnect());
   await assert.rejects(c.connect(), /ENOENT/);
 });
+test("automatic review changes only the reviewer for workspace edits", () => {
+  assert.deepEqual(threadPolicy("auto-review"), {
+    ...threadPolicy("agent"),
+    approvalsReviewer: "auto_review",
+  });
+  assert.deepEqual(turnPolicy("auto-review", "/vault"), {
+    ...turnPolicy("agent", "/vault"),
+    approvalsReviewer: "auto_review",
+  });
+  assert.equal(turnPolicy("agent", "/vault").approvalsReviewer, "user");
+});
 test("policies explicitly override configured permissions; safe modes require user approval", () => {
   assert.equal(threadPolicy("read-only").sandbox, "read-only");
   assert.equal(threadPolicy("agent").approvalsReviewer, "user");

@@ -59,7 +59,7 @@ class FakeQuery {
       },
     ];
   }
-  async accountInfo() {
+  async accountInfo(): Promise<Record<string, string>> {
     return { apiProvider: "firstParty", subscriptionType: "Team" };
   }
   async supportedCommands() {
@@ -124,6 +124,37 @@ async function setup() {
   const started = await client.request("thread/start");
   return { ...r, client, id: (started.thread as { id: string }).id };
 }
+test("Claude rejects incompatible CLI options and shows update guidance", async (t) => {
+  const r = runtime();
+  r.sdk.query = () => { throw new Error("error: unknown option '--tools='"); };
+  const c = new ClaudeClient(() => installedClaude, () => process.cwd(), () => r.sdk);
+  t.after(() => c.disconnect());
+  await assert.rejects(c.connect(), /Update Claude Code/);
+  assert.equal(c.ready, false);
+});
+
+test("Claude checks sign-in separately from subscription status", async (t) => {
+  const r = runtime();
+  const query = r.sdk.query;
+  let account: Record<string, string> = { apiProvider: "firstParty", tokenSource: "none" };
+  r.sdk.query = (args) => {
+    const q = query(args);
+    q.accountInfo = async () => account;
+    return q;
+  };
+  const c = new ClaudeClient(() => installedClaude, () => process.cwd(), () => r.sdk);
+  t.after(() => c.disconnect());
+  await assert.rejects(c.connect(), /Claude Code.*sign in/i);
+  assert.equal(c.ready, false);
+  assert.equal(r.queries[0].closed, true);
+  account = { apiProvider: "firstParty", tokenSource: "none", apiKeySource: "ANTHROPIC_API_KEY" };
+  await c.connect();
+  assert.equal(c.ready, true);
+  c.disconnect();
+  account = { apiProvider: "bedrock" };
+  await c.connect();
+  assert.equal(c.ready, true);
+});
 async function run(
   h: Awaited<ReturnType<typeof setup>>,
   access: "read-only" | "agent" | "full-access" = "read-only",

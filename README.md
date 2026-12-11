@@ -13,11 +13,13 @@ Requires Obsidian desktop 1.8+ and at least one installed, authenticated CLI. Te
 1. Check `codex --version` or `claude --version` in a terminal. Complete your provider's normal terminal login if needed. No API key or password is entered in the plugin.
 2. Install from the Obsidian Community plugins directory once the plugin is published, or download `main.js`, `manifest.json`, and `styles.css` from the matching GitHub release into `<vault>/.obsidian/plugins/connect-with-ai/`.
 3. Enable **Settings → Community plugins → Connect with AI**. If you used an earlier Codex plugin, disable it and keep its files until the new plugin has copied your settings on first launch.
-4. Open **Connect with AI: Open chat**. The **model · effort** control opens the reasoning selector; click the model name inside it to choose a provider or model. The adjacent **Work/Plan · permissions** picker contains mode and permissions. Read-only is the default for a newly selected provider.
+4. Open **Connect with AI: Open chat**. Click the model name to adjust reasoning with the slider. Select the name below the effort level to change the provider or model. If a model is missing, check the CLI executable in the plugin settings and reconnect. Select **+ → Plan mode** to plan the next task. Click the **×** on the Plan chip to return to Work. The separate permissions button controls access. Read-only is the default for a newly selected provider.
 
 Each provider keeps its own model, effort, permission mode, and last conversation. Switching clears the composer and attachments and restores the selected provider's history. Finish or stop a running turn before switching. Existing Codex settings/history remain available.
 
 Executable paths and the working-folder override are saved separately for macOS, Windows, and Linux. When upgrading a synced vault, recognizable legacy paths are retained for their original OS; the current OS uses local CLI discovery and the current vault folder until you set its own overrides.
+
+If Claude Code reports an unsupported option, update Claude Code or configure a compatible executable and reconnect. If Claude Code is signed out, sign in or configure API access. A ready CLI does not confirm paid model access.
 
 If a GUI app cannot find a CLI, run `which codex` / `which claude` on macOS or Linux, or `where.exe codex` / `where.exe claude` on Windows, and put the **absolute executable path** into **Settings → Connect with AI**. Blank uses discovery for the current OS. A leading `~` expands to your home folder. Executable settings accept a path, not a shell command or arguments. A missing explicit override reports an error so a typo does not select a different installation. Discovery uses OS-specific locations: Homebrew and Codex.app on macOS, user-local/system bins on Linux, and user-local bins, npm, and the OpenAI Codex install folder on Windows. Known Windows npm `codex.cmd` / `claude.cmd` launchers resolve to their package JavaScript entry and a real Node.js executable; arbitrary shell shims are rejected with guidance. Native CLI installs do not need a separate Node.js runtime. Windows and Linux paths/launches have regression coverage; live desktop verification was performed on macOS.
 
@@ -72,7 +74,8 @@ The providers have different execution boundaries; the labels describe those dif
 | Selection                      | Codex                                                                                                  | Claude Code                                                                                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Read-only                      | Codex read-only sandbox, no command network access by default; restricted actions can request approval | Restricted built-in tool list plus a `PreToolUse` deny hook for writes, shell/code execution, agents, and unknown/MCP tools. These blocked tools cannot be approved in this mode. |
-| Agent / Manual approvals       | Codex workspace-write sandbox for the working folder                                                   | Claude `default` manual permission mode, following existing Claude allow/deny/ask rules; unresolved tool requests appear in the panel                                             |
+| Ask for approval / Manual approvals | Codex can edit the working folder. You review requests for extra access.                                                   | Claude `default` manual permission mode, following existing Claude allow/deny/ask rules; unresolved tool requests appear in the panel                                             |
+| Approve for me | Same folder and network limits as Ask for approval. Codex can approve or deny eligible requests. Remaining prompts go to you. | Unavailable |
 | Full access / Bypass approvals | Codex sandbox restrictions removed                                                                     | Claude `bypassPermissions`, subject to Claude's remaining rules and managed restrictions                                                                                          |
 | Plan                           | Codex collaboration Plan mode                                                                          | Claude `plan` permission/workflow mode; read-only tool restrictions still apply when selected                                                                                     |
 
@@ -128,7 +131,7 @@ npm ci --omit=optional
 npm rebuild esbuild
 npm run check          # typecheck, production builds, transport/adapter/view tests
 npm run dev            # watch the plugin
-npm run bundle         # dist/connect-with-ai-0.5.8.zip
+npm run bundle         # dist/connect-with-ai-0.5.9.zip
 ```
 
 `npm ci --omit=optional` avoids downloading Anthropic's optional native CLI packages. Rebuilding esbuild supplies its own platform build executable. The JavaScript SDK is embedded in `main.js` with scoped Node timers/AbortSignal for Electron; it never replaces renderer globals. No native CLI binary is embedded or silently downloaded at runtime.

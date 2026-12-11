@@ -593,24 +593,30 @@ test("compact pickers retain choices, dismiss with keyboard/outside focus, and c
   assert.equal(document.querySelectorAll(".codex-options select").length, 0);
   model.click();
   assert.equal(model.getAttribute("aria-expanded"), "true");
-  assert.equal(document.activeElement?.getAttribute("role"), "radio");
-  assert.equal(document.activeElement?.getAttribute("aria-checked"), "true");
+  assert.equal(document.activeElement, document.querySelector(".codex-power-model"));
   document.activeElement!.dispatchEvent(
     new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
   );
   assert.equal(document.querySelector(".codex-composer-popover"), null);
   assert.equal(document.activeElement, model);
   mode.click();
-  const select = document.querySelector<HTMLSelectElement>(
-    '[aria-label="Collaboration mode"]',
-  )!;
-  select.value = "plan";
-  select.dispatchEvent(new Event("change"));
-  await flush();
-  assert.equal(h.app.savedSettings.plan, true);
-  assert.match(mode.textContent!, /Plan · Read-only/);
+  assert.equal(document.querySelector(".codex-mode-options"), null);
   document.querySelector<HTMLTextAreaElement>("textarea")!.focus();
   assert.equal(document.querySelector(".codex-composer-popover"), null);
+  click("Attach context");
+  click("Plan mode");
+  await flush();
+  assert.equal(h.app.savedSettings.plan, true);
+  assert.equal(mode.textContent, "Read-only");
+  const exit = document.querySelector<HTMLButtonElement>(".codex-plan-chip")!;
+  assert.equal(exit.hidden, false);
+  assert.match(document.querySelector("textarea")!.placeholder, /Plan/);
+  assert.equal(document.querySelector(".codex-composer-popover"), null);
+  exit.click();
+  await flush();
+  assert.equal(h.app.savedSettings.plan, false);
+  assert.equal(exit.hidden, true);
+  assert.equal(h.plugin.settings.access, "read-only");
   model.click();
   document.body.dispatchEvent(new Event("pointerdown", { bubbles: true }));
   assert.equal(model.getAttribute("aria-expanded"), "false");
@@ -626,16 +632,64 @@ test("compact pickers retain choices, dismiss with keyboard/outside focus, and c
   });
   assert.equal(model.disabled, false);
 });
+test("Plan mode in Add keeps the draft, applies to the next turn and locks during work", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  const input = document.querySelector("textarea")!;
+  input.value = "Plan this";
+  click("Attach context");
+  click("Plan mode");
+  assert.equal(input.value, "Plan this");
+  click("Send");
+  await flush();
+  const call = h.client.calls.find((c) => c.method === "turn/start")!;
+  assert.equal(call.params.collaborationMode.mode, "plan");
+  assert.equal(call.params.sandboxPolicy.type, "readOnly");
+  assert.equal(document.querySelector<HTMLButtonElement>(".codex-plan-chip")!.disabled, true);
+});
+test("Approve for me persists and routes Codex threads and turns to automatic review", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  const trigger = document.querySelector<HTMLButtonElement>(".codex-mode-trigger")!;
+  trigger.click();
+  click("Approve for me");
+  await flush();
+  assert.equal(h.app.savedSettings.access, "auto-review");
+  assert.match(trigger.textContent!, /Approve for me/);
+  assert.equal(
+    document.querySelector('.codex-access-options [aria-pressed="true"]')?.getAttribute("aria-label"),
+    "Approve for me",
+  );
+  document.querySelector("textarea")!.value = "Review notes";
+  click("Send");
+  await flush();
+  for (const method of ["thread/start", "turn/start"]) {
+    const params = h.client.calls.find((call) => call.method === method)!.params;
+    assert.equal(params.approvalsReviewer, "auto_review");
+    assert.equal(params.approvalPolicy, "on-request");
+  }
+  const reopened = await harness(h.app.savedSettings);
+  t.after(() => reopened.view.onClose());
+  assert.equal(reopened.plugin.settings.access, "auto-review");
+  document.querySelector<HTMLButtonElement>(".codex-mode-trigger")!.click();
+  click("Ask for approval");
+  assert.equal(reopened.plugin.settings.access, "agent");
+});
+test("Claude rejects Codex-only automatic review settings", async (t) => {
+  const h = await harness({ provider: "claude", access: "auto-review" });
+  t.after(() => h.view.onClose());
+  assert.equal(h.plugin.settings.access, "read-only");
+  document.querySelector<HTMLButtonElement>(".codex-mode-trigger")!.click();
+  assert.equal(document.querySelector('[aria-label="Approve for me"]'), null);
+  click("Manual approvals");
+  assert.equal(h.plugin.settings.access, "agent");
+});
 test("compact permissions require confirmation and reject a stale confirmation during work", async (t) => {
   const h = await harness();
   t.after(() => h.view.onClose());
   const openConfirmation = () => {
     document.querySelector<HTMLButtonElement>(".codex-mode-trigger")!.click();
-    const select = document.querySelector<HTMLSelectElement>(
-      '[aria-label="Permissions"]',
-    )!;
-    select.value = "full-access";
-    select.dispatchEvent(new Event("change"));
+    click("Full access");
   };
   openConfirmation();
   assert.equal(h.plugin.settings.access, "read-only");
@@ -1517,7 +1571,7 @@ test("attaching a captured selection survives editor blur and note re-render whi
   );
 });
 
-test("model picker uses actual model rows and effort radios, preserves selection, handles keyboard navigation and unsupported effort fallback", async (t) => {
+test("model picker uses actual model rows and an effort slider, preserves selection, handles keyboard navigation and unsupported effort fallback", async (t) => {
   const h = await harness();
   t.after(() => h.view.onClose());
   h.view.models = [
@@ -1591,30 +1645,30 @@ test("model picker uses actual model rows and effort radios, preserves selection
   assert.equal(rows[1].getAttribute("aria-selected"), "true");
   assert.equal(rows[0].getAttribute("aria-selected"), "false");
   assert.equal(document.querySelector(".codex-model-picker"), popup);
-  let checked = popup.querySelector<HTMLButtonElement>(
-    '[role="radio"][aria-checked="true"]',
-  )!;
-  assert.equal(checked.dataset.effort, "medium");
-  checked.dispatchEvent(
-    new KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true }),
-  );
+  const slider = popup.querySelector<HTMLInputElement>('input[type="range"]')!;
+  assert.equal(slider.getAttribute("aria-valuetext"), "Medium");
+  slider.value = "0";
+  slider.dispatchEvent(new Event("input"));
+  slider.dispatchEvent(new Event("change"));
   assert.equal(h.plugin.settings.effort, "low");
-  assert.equal(document.activeElement?.getAttribute("aria-checked"), "true");
+  assert.equal(slider.getAttribute("aria-valuetext"), "Low");
+  assert.equal(document.activeElement?.getAttribute("type"), "range");
   popup.querySelector<HTMLButtonElement>(".codex-power-model")!.click();
   rows[2].click();
   await flush();
   assert.equal(h.plugin.settings.model, "seven-efforts");
-  assert.equal(popup.querySelectorAll('[role="radio"]').length, 7);
-  const high = popup.querySelector<HTMLButtonElement>(
-    '[role="radio"][data-effort="high"]',
-  )!;
-  high.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+  const high = popup.querySelector<HTMLInputElement>('input[type="range"]')!;
+  assert.equal(high.max, "6");
+  assert.equal(popup.querySelectorAll(".codex-effort-ticks span").length, 7);
+  high.value = "4";
+  high.dispatchEvent(new Event("input"));
+  high.dispatchEvent(new Event("change"));
   await flush();
   assert.equal(h.app.savedSettings.effort, "high");
   assert.match(trigger.textContent!, /High/);
   assert.equal(trigger.hasAttribute("title"), false);
   popup
-    .querySelector<HTMLButtonElement>('[role="radio"][aria-checked="true"]')!
+    .querySelector<HTMLInputElement>('input[type="range"]')!
     .dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
     );
@@ -1626,7 +1680,7 @@ test("unlisted saved model stays checked without invented effort options until e
   t.after(() => h.view.onClose());
   (document.querySelector(".codex-model-trigger") as HTMLButtonElement).click();
   assert.equal(
-    document.querySelectorAll('.codex-model-picker [role="radio"]').length,
+    document.querySelectorAll('.codex-model-picker input[type="range"]').length,
     0,
   );
   document.querySelector<HTMLButtonElement>(".codex-power-model")!.click();
@@ -1638,7 +1692,7 @@ test("unlisted saved model stays checked without invented effort options until e
   assert.equal(h.plugin.settings.model, "custom-cli-model");
   assert.equal(h.plugin.settings.effort, "xhigh");
   assert.equal(
-    document.querySelectorAll('.codex-model-picker [role="radio"]').length,
+    document.querySelectorAll('.codex-model-picker input[type="range"]').length,
     0,
   );
   (
@@ -1765,6 +1819,11 @@ test("failed provider connection does not reopen a model picker and fallback use
     document.querySelector(".codex-status")!.textContent!,
     /CLI unavailable/,
   );
+  const button = document.querySelector<HTMLButtonElement>(".codex-model-trigger")!;
+  assert.equal(button.textContent, "Claude Code");
+  button.click();
+  assert.equal(document.querySelector<HTMLElement>(".codex-provider-tabs")!.hidden, false);
+  assert.equal(document.querySelector<HTMLElement>(".codex-power-panel")!.hidden, true);
 });
 
 test("model changes remeasure picker height and preserve the anchor when effort controls appear or disappear", async (t) => {
@@ -1811,7 +1870,7 @@ test("model changes remeasure picker height and preserve the anchor when effort 
   popup.querySelector<HTMLButtonElement>(".codex-power-model")!.click();
   Object.defineProperty(popup, "scrollHeight", {
     configurable: true,
-    get: () => (popup.querySelectorAll('[role="radio"]').length ? 300 : 180),
+    get: () => (popup.querySelectorAll('input[type="range"]').length ? 300 : 180),
   });
   const many = popup.querySelector<HTMLButtonElement>(
     '[data-model="gpt-6.1-sol"]',
@@ -1821,7 +1880,7 @@ test("model changes remeasure picker height and preserve the anchor when effort 
   )!;
   many.click();
   assert.equal(popup.style.top, "294px");
-  assert.equal(document.activeElement?.getAttribute("role"), "radio");
+  assert.equal(document.activeElement?.getAttribute("type"), "range");
   popup.querySelector<HTMLButtonElement>(".codex-power-model")!.click();
   none.click();
   assert.equal(popup.style.top, "414px");

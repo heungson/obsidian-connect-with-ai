@@ -208,13 +208,15 @@ const DEFAULTS: Settings = {
   exportFolder: "Codex conversations",
   maxContextChars: 60000,
 };
-function preference(value: unknown): ProviderPreferences {
+function preference(value: unknown, provider: Provider): ProviderPreferences {
   const saved = jsonRecord(value);
   return {
     model: jsonText(saved.model),
     effort: jsonText(saved.effort, DEFAULTS.effort),
     access:
-      saved.access === "agent" || saved.access === "full-access"
+      saved.access === "agent" ||
+      saved.access === "full-access" ||
+      (provider === "codex" && saved.access === "auto-review")
         ? saved.access
         : "read-only",
     plan: saved.plan === true,
@@ -223,11 +225,12 @@ function preference(value: unknown): ProviderPreferences {
 }
 function parseSettings(value: unknown): Settings {
   const saved = jsonRecord(value);
+  const provider = saved.provider === "claude" ? "claude" : "codex";
   const states = jsonRecord(saved.providerStates);
   const providerStates: Settings["providerStates"] = {};
   for (const provider of ["codex", "claude"] as const)
     if (states[provider] !== undefined)
-      providerStates[provider] = preference(states[provider]);
+      providerStates[provider] = preference(states[provider], provider);
   const paths = loadPlatformPaths({
     executable: jsonText(saved.executable),
     claudeExecutable: jsonText(saved.claudeExecutable),
@@ -236,9 +239,9 @@ function parseSettings(value: unknown): Settings {
   });
   return {
     ...DEFAULTS,
-    ...preference(saved),
+    ...preference(saved, provider),
     ...paths,
-    provider: saved.provider === "claude" ? "claude" : "codex",
+    provider,
     providerStates,
     claudeArchived: Array.isArray(saved.claudeArchived)
       ? saved.claudeArchived.filter(
@@ -1275,6 +1278,7 @@ class CodexView extends ItemView {
   private options!: HTMLElement;
   private modelButton!: HTMLButtonElement;
   private modeButton!: HTMLButtonElement;
+  private planButton!: HTMLButtonElement;
   private picker?: ComposerPopover;
   private threadId = "";
   private turns = new TurnState();
@@ -1320,6 +1324,7 @@ class CodexView extends ItemView {
   private serverRequest = (m: unknown) => this.onRequest(m);
   private disconnect = (e: Error) => {
     this.status?.setText(e.message);
+    if (this.modelButton) this.refreshControlLabels();
     this.starting = false;
     this.turns.reset();
     this.updateBusy();
@@ -1384,7 +1389,8 @@ class CodexView extends ItemView {
     this.transcript = root.createDiv({ cls: "codex-transcript" });
     this.emptyState();
     this.requestArea = root.createDiv({ cls: "codex-requests" });
-    const composer = root.createDiv({ cls: "codex-composer" });
+    const composeArea = root.createDiv({ cls: "codex-compose-area" });
+    const composer = composeArea.createDiv({ cls: "codex-composer" });
     this.attachmentsEl = composer.createDiv({ cls: "codex-attachments" });
     this.input = composer.createEl("textarea", {
       cls: "codex-input",
@@ -1448,10 +1454,11 @@ class CodexView extends ItemView {
     const context = actionsRow.createDiv({ cls: "codex-actions" });
     const plus = button(
       context,
-      "+",
+      "",
       () => this.attachmentMenu(plus),
       "Attach note, selection, or file",
     );
+    setIcon(plus, "plus");
     plus.setAttribute("aria-label", "Attach context");
     plus.addEventListener("pointerdown", () => this.captureSelectionIntent());
     this.selectionButton = button(
@@ -1465,16 +1472,25 @@ class CodexView extends ItemView {
     this.selectionButton.addEventListener("pointerdown", () =>
       this.captureSelectionIntent(),
     );
-    button(
+    const commands = button(context, "", () => this.commandMenu(), "Chat commands");
+    commands.setAttribute("aria-label", "Chat commands");
+    setIcon(commands, "slash");
+    const note = button(
       context,
-      "/",
-      () => this.commandMenu(),
-      "Chat commands",
-    ).setAttribute("aria-label", "Chat commands");
-    this.options = actionsRow.createDiv({
-      cls: "codex-options codex-controls",
-    });
-    this.buildOptions();
+      "",
+      () => void this.attachActive(),
+      "Attach current note",
+    );
+    note.addClass("codex-attach-current");
+    note.setAttribute("aria-label", "Attach current note");
+    setIcon(note.createSpan({}), "file-plus");
+    note.createSpan({ text: "Current note" });
+    this.planButton = button(context, "", () => this.togglePlan(), "Return to Work");
+    this.planButton.addClass("codex-plan-chip");
+    this.planButton.setAttribute("aria-label", "Turn off Plan mode");
+    setIcon(this.planButton.createSpan({}), "lightbulb");
+    this.planButton.createSpan({ text: "Plan" });
+    setIcon(this.planButton.createSpan({}), "x");
     const footer = actionsRow.createDiv({
       cls: "codex-actions codex-send-row",
     });
@@ -1491,6 +1507,12 @@ class CodexView extends ItemView {
         }),
     );
     this.sendButton = button(footer, "Send", () => void this.send());
+    this.options = composeArea.createDiv({ cls: "codex-options codex-controls" });
+    this.buildOptions();
+    composeArea.createEl("small", {
+      cls: "codex-shortcut",
+      text: process.platform === "darwin" ? "⌘ Enter to send" : "Ctrl + Enter to send",
+    });
     this.sendButton.addClass("mod-cta");
     this.sendButton.addClass("codex-send-icon");
     this.sendButton.setAttribute("aria-label", "Send");
@@ -1562,7 +1584,6 @@ class CodexView extends ItemView {
         this.attachments = [];
         this.renderAttachments();
         this.input.value = "";
-        this.input.placeholder = `Ask ${this.plugin.providerLabel}…`;
         this.input.setAttribute(
           "aria-label",
           `Message to ${this.plugin.providerLabel}`,
@@ -1581,14 +1602,10 @@ class CodexView extends ItemView {
   }
   private emptyState() {
     const start = this.transcript.createDiv({ cls: "codex-empty" });
-    const icon = start.createDiv({ cls: "codex-welcome-icon" });
-    setIcon(icon, "messages-square");
-    start.createEl("strong", { text: `Ask ${this.plugin.providerLabel}` });
-    start.createEl("p", {
-      text: "Start with a question or use + to attach a file or selection.",
-    });
-    button(start, "Attach current note", () => void this.attachActive());
-    start.createEl("small", { text: "Ctrl or Cmd + Enter to send" });
+    const mark = start.createDiv({ cls: "codex-welcome-mark" });
+    mark.setAttribute("aria-hidden", "true");
+    setIcon(mark, "sparkles");
+    start.createEl("strong", { text: "How can I help?" });
   }
   async guard(work: () => Promise<unknown>) {
     try {
@@ -1615,15 +1632,17 @@ class CodexView extends ItemView {
             (this.models.find((m) => m.isDefault) ?? this.models[0])?.model ??
             "";
         this.buildOptions();
-      }
+      } else this.refreshControlLabels();
       const account =
         results[1].status === "fulfilled"
           ? jsonRecord(results[1].value).account
           : null;
       this.status.setText(
         account
-          ? `Connected · ${basename(this.plugin.cwd())}`
-          : "Connected · Sign in using “codex login” in a terminal if needed.",
+          ? this.connectionStatus()
+          : this.plugin.settings.provider === "claude"
+            ? "Could not check the Claude Code account. Reconnect to try again."
+            : "Connected · Sign in using “codex login” in a terminal if needed.",
       );
       this.status.title = this.plugin.cwd();
       const last =
@@ -1632,6 +1651,13 @@ class CodexView extends ItemView {
       this.connectedOnce = true;
       if (last) await this.resume(last, withinOperation);
     });
+    if (!this.closed && !this.plugin.client.ready) this.refreshControlLabels();
+  }
+  private connectionStatus() {
+    const folder = basename(this.plugin.cwd());
+    return this.plugin.settings.provider === "claude"
+      ? `Claude Code CLI ready · ${folder}`
+      : `Connected · ${folder}`;
   }
   private buildOptions() {
     if (!this.options) return;
@@ -1651,7 +1677,7 @@ class CodexView extends ItemView {
       this.options,
       "",
       () => this.openModePicker(),
-      "Choose work mode and permissions",
+      "Choose permissions",
     );
     this.modeButton.addClass("codex-control-trigger");
     this.modeButton.addClass("codex-mode-trigger");
@@ -1660,17 +1686,14 @@ class CodexView extends ItemView {
     this.refreshControlLabels();
     this.updateBusy();
   }
-  private accessLabel() {
-    const s = this.plugin.settings;
-    return s.access === "read-only"
-      ? "Read-only"
-      : s.access === "agent"
-        ? s.provider === "claude"
-          ? "Manual approvals"
-          : "Agent"
-        : s.provider === "claude"
-          ? "Bypass approvals"
-          : "Full access";
+  private accessLabel(access = this.plugin.settings.access) {
+    const provider = this.plugin.settings.provider;
+    switch (access) {
+      case "read-only": return "Read-only";
+      case "agent": return provider === "claude" ? "Manual approvals" : "Ask for approval";
+      case "auto-review": return "Approve for me";
+      case "full-access": return provider === "claude" ? "Bypass approvals" : "Full access";
+    }
   }
   private refreshControlLabels() {
     const s = this.plugin.settings;
@@ -1682,36 +1705,33 @@ class CodexView extends ItemView {
     const effort = s.effort
       ? s.effort[0].toUpperCase() + s.effort.slice(1)
       : "Default";
-    this.modelButton?.setText((name || "CLI default") + " · " + effort);
-    this.modelButton?.setAttribute(
-      "aria-label",
-      this.plugin.providerLabel +
-        " model: " +
-        (name || "CLI default") +
-        ", reasoning: " +
-        effort +
-        ". Choose provider, model, or effort",
-    );
-    if (this.modelButton)
-      this.modelButton.title =
-        this.plugin.providerLabel +
-        " · " +
-        (name || "CLI default") +
-        " · " +
-        effort;
+    this.modelButton.empty();
+    if (!this.plugin.client.ready) {
+      this.modelButton.setText(this.plugin.providerLabel);
+      this.modelButton.title = "Choose provider";
+      this.modelButton.setAttribute("aria-label", this.plugin.providerLabel + ". Choose provider");
+    } else {
+      this.modelButton.createSpan({
+        text: name || "CLI default",
+        cls: "codex-control-value",
+      });
+      this.modelButton.createSpan({ text: effort, cls: "codex-effort-value" });
+      this.modelButton.setAttribute(
+        "aria-label",
+        this.plugin.providerLabel + " model: " + (name || "CLI default") +
+          ", reasoning: " + effort + ". Choose provider, model, or effort",
+      );
+      this.modelButton.title = [this.plugin.providerLabel, name || "CLI default", effort].join(" · ");
+    }
     if (this.modelButton?.getAttribute("aria-expanded") === "true")
       this.modelButton.removeAttribute("title");
-    this.modeButton?.setText(
-      (s.plan ? "Plan" : "Work") + " · " + this.accessLabel(),
-    );
-    this.modeButton?.setAttribute(
-      "aria-label",
-      "Mode: " +
-        (s.plan ? "Plan" : "Work") +
-        ", permissions: " +
-        this.accessLabel() +
-        ". Change mode or permissions",
-    );
+    this.planButton.hidden = !s.plan;
+    this.input.placeholder = s.plan
+      ? "Plan with " + this.plugin.providerLabel + "…"
+      : "Ask " + this.plugin.providerLabel + "…";
+    this.modeButton.dataset.access = s.access;
+    this.modeButton.setText(this.accessLabel());
+    this.modeButton.setAttribute("aria-label", "Permissions: " + this.accessLabel());
     if (this.modeButton)
       this.modeButton.title =
         s.provider === "claude"
@@ -1739,15 +1759,9 @@ class CodexView extends ItemView {
     this.picker = picker;
     return picker;
   }
-  private pickerSelect(parent: HTMLElement, label: string) {
-    const field = parent.createEl("label", { cls: "codex-picker-field" });
-    field.createSpan({ text: label });
-    return field.createEl("select", { attr: { "aria-label": label } });
-  }
   private pickerKeyboard(
     group: HTMLElement,
     selector: string,
-    activateOnArrow = false,
     vertical = false,
   ) {
     group.addEventListener("keydown", (event) => {
@@ -1781,7 +1795,6 @@ class CodexView extends ItemView {
       for (const choice of choices) choice.tabIndex = -1;
       choices[index].tabIndex = 0;
       choices[index].focus();
-      if (activateOnArrow) choices[index].click();
     });
   }
   private async switchPickerProvider(
@@ -1848,6 +1861,8 @@ class CodexView extends ItemView {
     );
     reset.setAttribute("aria-label", "Reset reasoning effort to model default");
     setIcon(reset, "rotate-ccw");
+    const bolt = powerHeader.createSpan({ attr: { "aria-hidden": "true" } });
+    setIcon(bolt, "zap");
     const currentEffort = powerHeader.createDiv({ cls: "codex-power-current" });
     const effortName = currentEffort.createDiv({ cls: "codex-power-name" });
     const chooseModel = button(
@@ -1867,10 +1882,7 @@ class CodexView extends ItemView {
       "Select model and provider",
     );
     chooseModel.addClass("codex-power-model");
-    const efforts = power.createDiv({
-      cls: "codex-effort-choices",
-      attr: { role: "radiogroup", "aria-label": "Reasoning effort" },
-    });
+    const efforts = power.createDiv({ cls: "codex-effort-choices" });
     const tabs = picker.content.createDiv({
       cls: "codex-provider-tabs",
       attr: { role: "tablist", "aria-label": "Provider" },
@@ -1928,53 +1940,52 @@ class CodexView extends ItemView {
       chooseModel.setText(
         `${activeModel?.displayName ?? s.model ?? "CLI default"} ›`,
       );
-      const options =
-        this.models.find((m) => m.model === s.model)
-          ?.supportedReasoningEfforts ?? [];
+      const options = activeModel?.supportedReasoningEfforts ?? [];
+      const fallback = options.findIndex(
+        (o) => o.reasoningEffort === activeModel?.defaultReasoningEffort,
+      );
+      reset.disabled = fallback < 0;
       if (!options.length) {
-        reset.disabled = true;
-        efforts.createSpan({ text: "Not reported", cls: "codex-effort-empty" });
+        efforts.createSpan({ text: "No effort options", cls: "codex-effort-empty" });
         return;
       }
-      reset.disabled = !options.some(
-        (option) =>
-          option.reasoningEffort === activeModel?.defaultReasoningEffort,
-      );
-      const activeIndex = Math.max(
-        0,
-        options.findIndex((option) => option.reasoningEffort === s.effort),
-      );
-      efforts.style.setProperty(
-        "--codex-effort-progress",
-        `${options.length > 1 ? (activeIndex / (options.length - 1)) * 100 : 0}%`,
-      );
-      const chips: HTMLButtonElement[] = [];
-      for (const option of options) {
-        const value = option.reasoningEffort;
-        const name = value
-          ? value[0].toUpperCase() + value.slice(1)
-          : "Default";
-        const chip = button(efforts, name, () => {
-          if (!current()) return;
-          s.effort = value;
-          fillEffort();
-          efforts
-            .querySelector<HTMLButtonElement>('[aria-checked="true"]')
-            ?.focus();
-          this.refreshControlLabels();
-          void this.plugin.save();
-        });
-        chip.addClass("codex-effort-chip");
-        chip.dataset.effort = value;
-        chip.setAttribute("role", "radio");
-        chip.setAttribute("aria-label", name);
-        chip.title = name;
-        chip.setAttribute("aria-checked", String(value === s.effort));
-        chip.tabIndex = value === s.effort ? 0 : -1;
-        chips.push(chip);
-      }
-      if (!chips.some((chip) => chip.tabIndex === 0)) chips[0].tabIndex = 0;
+      const last = options.length - 1;
+      const slider = efforts.createEl("input", {
+        type: "range",
+        attr: { min: "0", max: String(last), step: "1", "aria-label": "Reasoning effort" },
+      });
+      slider.disabled = last === 0;
+      const ticks = efforts.createDiv({ cls: "codex-effort-ticks", attr: { "aria-hidden": "true" } });
+      for (let i = 0; i < options.length; i++) ticks.createSpan();
+      const update = (index: number) => {
+        slider.value = String(index);
+        const value = options[index].reasoningEffort;
+        const label = value ? value[0].toUpperCase() + value.slice(1) : "Default";
+        effortName.setText(label);
+        slider.setAttribute("aria-valuetext", label);
+        slider.style.setProperty("--codex-progress", String(last ? index / last : 0));
+      };
+      const index = options.findIndex((o) => o.reasoningEffort === s.effort);
+      update(index >= 0 ? index : Math.max(0, fallback));
+      slider.addEventListener("input", () => {
+        if (!current()) return;
+        const index = Number(slider.value);
+        s.effort = options[index].reasoningEffort;
+        update(index);
+        this.refreshControlLabels();
+      });
+      slider.addEventListener("change", () => {
+        if (current()) void this.plugin.save();
+      });
     };
+    if (!this.plugin.client.ready) {
+      power.hidden = true;
+      tabs.hidden = false;
+      panel.hidden = false;
+      list.createDiv({ text: "Switch providers or reconnect from the conversation menu.", cls: "codex-model-empty" });
+      picker.show(tabs.querySelector<HTMLElement>('[aria-selected="true"]') ?? undefined, 280);
+      return;
+    }
     const rows = [...this.models];
     if (s.model && !rows.some((m) => m.model === s.model))
       rows.unshift({ model: s.model, displayName: s.model, currentOnly: true });
@@ -2000,7 +2011,7 @@ class CodexView extends ItemView {
         panel.hidden = true;
         power.hidden = false;
         picker.show(
-          efforts.querySelector<HTMLElement>('[aria-checked="true"]') ??
+          efforts.querySelector<HTMLElement>("input:not([disabled])") ??
             chooseModel,
           256,
         );
@@ -2038,69 +2049,84 @@ class CodexView extends ItemView {
       !modelButtons.some((row) => row.button.tabIndex === 0)
     )
       modelButtons[0].button.tabIndex = 0;
-    this.pickerKeyboard(list, '[role="option"]', false, true);
+    this.pickerKeyboard(list, '[role="option"]', true);
     fillEffort();
-    this.pickerKeyboard(efforts, '[role="radio"]', true);
     picker.show(
-      efforts.querySelector<HTMLElement>('[aria-checked="true"]') ??
+      efforts.querySelector<HTMLElement>("input:not([disabled])") ??
         chooseModel,
       256,
     );
   }
   private openModePicker() {
-    const picker = this.beginPicker(this.modeButton, "Mode and permissions");
+    const picker = this.beginPicker(this.modeButton, "Permissions");
     if (!picker) return;
     const s = this.plugin.settings;
-    picker.content.createDiv({
-      text: "Mode & permissions",
-      cls: "codex-picker-title",
-    });
-    const mode = this.pickerSelect(picker.content, "Collaboration mode");
-    mode.createEl("option", { text: "Work", value: "work" });
-    mode.createEl("option", { text: "Plan", value: "plan" });
-    mode.value = s.plan ? "plan" : "work";
-    mode.addEventListener("change", () => {
-      if (this.turnId || this.starting || this.operation) return;
-      s.plan = mode.value === "plan";
+    picker.content.addClass("codex-mode-picker");
+    const select = (option: HTMLButtonElement) => {
+      option.parentElement
+        ?.querySelector('[aria-pressed="true"]')
+        ?.setAttribute("aria-pressed", "false");
+      option.setAttribute("aria-pressed", "true");
       this.refreshControlLabels();
       void this.plugin.save();
-    });
-    const access = this.pickerSelect(picker.content, "Permissions");
-    for (const [value, text] of [
-      [
-        "read-only",
-        s.provider === "claude" ? "Read-only · restricted tools" : "Read-only",
-      ],
-      [
-        "agent",
-        s.provider === "claude" ? "Manual approvals" : "Agent · folder edits",
-      ],
-      [
-        "full-access",
-        s.provider === "claude" ? "Bypass approvals" : "Full access",
-      ],
-    ])
-      access.createEl("option", { text, value });
-    access.value = s.access;
-    access.addEventListener("change", () => {
-      const value = access.value as AccessMode;
-      if (this.turnId || this.starting || this.operation) return;
-      if (value === "full-access") {
-        access.value = s.access;
+    };
+    const claude = s.provider === "claude";
+    const heading = picker.content.createDiv({ cls: "codex-picker-title" });
+    heading.createSpan({ text: claude ? "Claude Code permissions" : "Codex approvals" });
+    if (!claude)
+      button(heading, "Learn more", () => {
         picker.close(false);
-        this.confirmFullAccess();
-      } else {
-        s.access = value;
-        this.refreshControlLabels();
-        void this.plugin.save();
-      }
+        const info = new Modal(this.app);
+        info.titleEl.setText("Codex approvals");
+        info.contentEl.createEl("p", {
+          text: "Ask for approval and Approve for me both allow edits in the working folder. Commands start with network access blocked.",
+        });
+        info.contentEl.createEl("p", {
+          text: "Ask for approval sends requests to you. Approve for me lets Codex review eligible requests and approve or deny them. You may still receive prompts. Full access removes these restrictions.",
+        });
+        info.open();
+      });
+    const access = picker.content.createDiv({
+      cls: "codex-access-options",
+      attr: { role: "group", "aria-label": "Permissions" },
     });
+    const choices: [AccessMode, string, string][] = [
+      ["read-only", "lock", claude ? "Block edits and shell commands" : "Block edits and network access by default"],
+      ["agent", "hand", claude ? "Ask when Claude rules require approval" : "Allow folder edits. Ask me for extra access."],
+    ];
+    if (!claude)
+      choices.push(["auto-review", "shield-check", "Let Codex decide on eligible requests"]);
+    choices.push(["full-access", "shield-alert", claude ? "Skip normal Claude permission prompts" : "Allow file and network access without asking"]);
+    for (const [value, icon, description] of choices) {
+      const text = this.accessLabel(value);
+      const option = button(access, "", () => {
+        if (this.picker !== picker || s.access === value) return;
+        if (value === "full-access") {
+          picker.close(false);
+          this.confirmFullAccess();
+          return;
+        }
+        s.access = value;
+        select(option);
+      });
+      option.dataset.access = value;
+      option.setAttribute("aria-label", text);
+      option.setAttribute("aria-description", description);
+      setIcon(option.createSpan({}), icon);
+      const copy = option.createSpan({ cls: "codex-access-copy" });
+      copy.createSpan({ text });
+      copy.createEl("small", { text: description });
+      option.setAttribute("aria-pressed", String(value === s.access));
+    }
     if (s.provider === "claude")
       picker.content.createEl("p", {
         text: "Claude tool permissions are not an OS sandbox.",
         cls: "codex-picker-hint",
       });
-    picker.show();
+    picker.show(
+      access.querySelector<HTMLElement>('[aria-pressed="true"]') ?? undefined,
+      420,
+    );
   }
   private confirmFullAccess() {
     const provider = this.plugin.settings.provider;
@@ -2314,6 +2340,13 @@ class CodexView extends ItemView {
       this.chooseSkill(this.skillActive);
     }
   }
+  private togglePlan() {
+    if (this.turnId || this.starting || this.operation || this.closed) return;
+    this.plugin.settings.plan = !this.plugin.settings.plan;
+    this.refreshControlLabels();
+    this.input.focus();
+    void this.guard(() => this.plugin.save());
+  }
   private attachmentMenu(anchor: HTMLButtonElement) {
     this.menuSelectionCleanup?.();
     const gesture =
@@ -2370,6 +2403,18 @@ class CodexView extends ItemView {
       if (snapshot) this.attachSelection(snapshot);
       else new Notice("Select text in a note first.");
     });
+    const plan = this.plugin.settings.plan;
+    const toggle = item(
+      "Plan mode",
+      plan ? "Turn off Plan mode" : "Turn on Plan mode",
+      "lightbulb",
+      () => {
+        if (this.picker !== picker) return;
+        picker.close(false);
+        this.togglePlan();
+      },
+    );
+    toggle.setAttribute("aria-pressed", String(plan));
     picker.show(first, Number.MAX_SAFE_INTEGER, true);
   }
   private updateBusy() {
@@ -2398,6 +2443,7 @@ class CodexView extends ItemView {
       this.stopButton.disabled = !this.turnId;
     }
     if (busy) this.picker?.close(false);
+    this.planButton.disabled = busy || this.pastingImages;
     this.options
       ?.querySelectorAll("button")
       .forEach((e) => (e.disabled = busy || this.pastingImages));
@@ -2526,7 +2572,7 @@ class CodexView extends ItemView {
       )
         this.turns.idle();
       if (!this.items.size) this.emptyState();
-      this.status.setText(`Connected · ${basename(this.plugin.cwd())}`);
+      this.status.setText(this.connectionStatus());
       this.status.title = this.plugin.cwd();
     } finally {
       this.operation = previousOperation;
@@ -3394,7 +3440,7 @@ class CodexView extends ItemView {
         new InfoModal(
           this.app,
           `${this.plugin.providerLabel} commands`,
-          "/new — New conversation\n/history — Resume or restore a conversation\n/review — Review uncommitted Git changes\n/skills — List available skills (Claude uses /skill-name; Codex uses $name)\n/mcp — Inspect configured servers and tools\n/status — Account and rate limits\n/export — Save the full conversation to a vault note\n\nUse the controls above the chat for model, reasoning, permissions, and Plan mode. Provider CLI slash commands are not a complete local command interface. Claude live steering and manual compaction are unavailable.",
+          "/new — New conversation\n/history — Resume or restore a conversation\n/review — Review uncommitted Git changes\n/skills — List available skills (Claude uses /skill-name; Codex uses $name)\n/mcp — Inspect configured servers and tools\n/status — Account and rate limits\n/export — Save the full conversation to a vault note\n\nUse + → Plan mode to plan. Click Plan × to return to Work. Choose the model, reasoning, and permissions below the input. Provider CLI slash commands are not a complete local command interface. Claude live steering and manual compaction are unavailable.",
         ).open();
         break;
       default:

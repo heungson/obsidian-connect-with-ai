@@ -246,27 +246,27 @@ export class CodexClient extends EventEmitter {
     }
   }
 }
-export type AccessMode = "read-only" | "agent" | "full-access";
+export type AccessMode = "read-only" | "agent" | "auto-review" | "full-access";
 export function threadPolicy(mode: AccessMode) {
   return {
     sandbox:
       mode === "full-access"
         ? "danger-full-access"
-        : mode === "agent"
+        : mode === "agent" || mode === "auto-review"
           ? "workspace-write"
           : "read-only",
     approvalPolicy: mode === "full-access" ? "never" : "on-request",
-    approvalsReviewer: "user",
+    approvalsReviewer: mode === "auto-review" ? "auto_review" : "user",
   };
 }
 export function turnPolicy(mode: AccessMode, cwd: string) {
   return {
     approvalPolicy: mode === "full-access" ? "never" : "on-request",
-    approvalsReviewer: "user",
+    approvalsReviewer: mode === "auto-review" ? "auto_review" : "user",
     sandboxPolicy:
       mode === "full-access"
         ? { type: "dangerFullAccess" }
-        : mode === "agent"
+        : mode === "agent" || mode === "auto-review"
           ? {
               type: "workspaceWrite",
               writableRoots: [cwd],
