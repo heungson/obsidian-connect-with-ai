@@ -288,12 +288,13 @@ class InputModal extends Modal {
     super(app);
   }
   onOpen() {
-    this.contentEl.createEl("h2", { text: this.title });
+    this.titleEl.setText(this.title);
     const input = this.contentEl.createEl("input", {
       type: "text",
       value: this.value,
       cls: "codex-wide",
     });
+    input.setAttribute("aria-label", this.title);
     const submit = () => {
       if (input.value.trim()) {
         this.accept(input.value.trim());
@@ -301,10 +302,21 @@ class InputModal extends Modal {
       }
     };
     input.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") submit();
+      if (e.key === "Enter" && !e.isComposing) submit();
     });
-    button(this.contentEl, "Save", submit);
-    input.ownerDocument.defaultView?.setTimeout(() => input.focus(), 0);
+    const actions = this.contentEl.createDiv({ cls: "modal-button-container" });
+    button(actions, "Cancel", () => this.close());
+    const save = button(actions, "Save", submit);
+    save.addClass("mod-cta");
+    const validate = () => {
+      save.disabled = !input.value.trim();
+    };
+    input.addEventListener("input", validate);
+    validate();
+    input.ownerDocument.defaultView?.setTimeout(() => {
+      input.focus();
+      input.select();
+    }, 0);
   }
 }
 class InfoModal extends Modal {
@@ -316,8 +328,12 @@ class InfoModal extends Modal {
     super(app);
   }
   onOpen() {
-    this.contentEl.createEl("h2", { text: this.title });
-    this.contentEl.createEl("pre", { text: this.text, cls: "codex-inspect" });
+    this.titleEl.setText(this.title);
+    this.contentEl.createEl("pre", {
+      text: this.text,
+      cls: "codex-inspect",
+      attr: { tabindex: "0" },
+    });
   }
 }
 class FilePicker extends FuzzySuggestModal<TFile> {
@@ -326,7 +342,7 @@ class FilePicker extends FuzzySuggestModal<TFile> {
     private accept: (f: TFile) => void,
   ) {
     super(app);
-    this.setPlaceholder("Attach a vault text file…");
+    this.setPlaceholder("Find a file or image in this vault…");
   }
   getItems() {
     return this.app.vault
@@ -361,18 +377,24 @@ class FilePicker extends FuzzySuggestModal<TFile> {
     this.accept(f);
   }
 }
-/** Each server request has one response. Dismissing an approval denies it. */
-class RequestModal extends Modal {
+/** Each server request has one response. Closing the chat denies it. */
+class RequestCard {
   private answered = false;
+  private closed = false;
   private submitters: Array<() => void> = [];
+  private readonly titleEl: HTMLElement;
+  private readonly contentEl: HTMLElement;
+  private readonly actionsEl: HTMLElement;
   constructor(
-    app: App,
+    private cardEl: HTMLElement,
     public message: ClientRequest,
     private reply: (result: Record<string, unknown>) => void,
     private finished: () => void,
     private item?: ChatItem,
   ) {
-    super(app);
+    this.titleEl = cardEl.createEl("h3");
+    this.contentEl = cardEl.createDiv({ cls: "codex-request-body" });
+    this.actionsEl = cardEl.createDiv({ cls: "codex-actions" });
   }
   private respond(result: Record<string, unknown>) {
     if (this.answered) return;
@@ -393,7 +415,7 @@ class RequestModal extends Modal {
       return { action: "cancel", content: null, _meta: null };
     return { decision: "decline" };
   }
-  onOpen() {
+  render() {
     const message = this.message;
     const method = message.method;
     const p = jsonRecord(message.params);
@@ -414,7 +436,9 @@ class RequestModal extends Modal {
       text:
         jsonText(p.reason) ||
         jsonText(p.message) ||
-        "Review the requested action before allowing it.",
+        (method === "item/tool/requestUserInput"
+          ? "Answer each question to continue."
+          : "Review the requested action before allowing it."),
     });
     if (method === "item/tool/requestUserInput") {
       const answers: Json = {};
@@ -452,6 +476,9 @@ class RequestModal extends Modal {
                 placeholder: choice ? "Or type your answer" : "Your answer",
               })
             : undefined;
+        const label = jsonText(q.question) || jsonText(q.header);
+        choice?.setAttribute("aria-label", label);
+        input?.setAttribute("aria-label", choice ? `${label} (other)` : label);
         this.submitters.push(() => {
           const typed = input?.value.trim();
           const values = typed
@@ -463,21 +490,23 @@ class RequestModal extends Modal {
               : choice?.value
                 ? [choice.value]
                 : [];
-          if (!values.length)
+          if (!values.length) {
+            (choice ?? input)?.focus();
             throw new Error(
               `Answer “${jsonText(q.header)}” before submitting.`,
             );
+          }
           answers[jsonText(q.id)] = { answers: values };
         });
       }
-      button(this.contentEl, "Submit answers", () => {
+      button(this.actionsEl, "Submit answers", () => {
         try {
           this.submitters.forEach((f) => f());
           this.respond({ answers });
         } catch (e) {
           new Notice(errorMessage(e));
         }
-      });
+      }).addClass("mod-cta");
     } else if (method === "mcpServer/elicitation/request") {
       this.contentEl.createEl("p", {
         text: `MCP server: ${jsonText(p.serverName, "unknown")}`,
@@ -554,6 +583,7 @@ class RequestModal extends Modal {
               field.value = String(schema.default);
             if (schema.type === "number") field.step = "any";
           }
+          input.setAttribute("aria-label", jsonText(schema.title, key));
           fields.push(() => {
             if (!(input as HTMLInputElement).checkValidity())
               throw new Error(`${key}: enter a valid value`);
@@ -576,7 +606,7 @@ class RequestModal extends Modal {
             else delete values[key];
           });
         }
-        button(this.contentEl, "Submit form", () => {
+        button(this.actionsEl, "Submit form", () => {
           try {
             fields.forEach((f) => f());
             this.respond({ action: "accept", content: values, _meta: null });
@@ -590,7 +620,7 @@ class RequestModal extends Modal {
         });
       detail(this.contentEl, "Request details", JSON.stringify(p, null, 2));
     }
-    button(this.contentEl, "Cancel / deny", () => this.respond(this.deny()));
+    button(this.actionsEl, "Cancel", () => this.respond(this.deny()));
   }
   private showApproval(p: Record<string, unknown>) {
     const method = this.message.method;
@@ -608,9 +638,10 @@ class RequestModal extends Modal {
     const permissions: Record<string, unknown> = {};
     let title = `${provider} requests approval`;
     let allow = "Allow once";
-    this.contentEl.addClass("codex-approval");
 
-    if (reason) this.contentEl.createEl("p", { text: reason });
+    if (reason.length > 240 || /[\r\n]/.test(reason))
+      detail(this.contentEl, "Reason for request", reason);
+    else if (reason) this.contentEl.createEl("p", { text: reason });
     if (patch || claudeEdit) {
       title = `Review ${provider} file changes`;
       allow = "Allow changes once";
@@ -661,22 +692,19 @@ class RequestModal extends Modal {
     }
     this.titleEl.setText(title);
     detail(this.contentEl, "Full request", JSON.stringify(p, null, 2));
-    const actions = this.contentEl.createDiv({ cls: "codex-actions" });
-    button(actions, "Deny", () => this.respond(this.deny()));
-    button(actions, allow, () =>
+    button(this.actionsEl, "Deny", () => this.respond(this.deny()));
+    button(this.actionsEl, allow, () =>
       this.respond(
         grant ? { permissions, scope: "turn" } : { decision: "accept" },
       ),
-    );
+    ).addClass("mod-cta");
   }
   private showFileChanges(
     patch: boolean,
     tool: string,
     input: Record<string, unknown>,
   ) {
-    const previews = this.contentEl.createDiv({
-      cls: "codex-approval-previews",
-    });
+    const previews = this.contentEl.createDiv();
     if (patch) {
       const changes =
         this.item?.type === "fileChange" ? this.item.changes : undefined;
@@ -732,7 +760,10 @@ class RequestModal extends Modal {
     if (!hasPreview)
       previews.createEl("p", { text: "File change preview unavailable." });
   }
-  onClose() {
+  close() {
+    if (this.closed) return;
+    this.closed = true;
+    this.cardEl.remove();
     if (!this.answered) {
       this.answered = true;
       this.reply(this.deny());
@@ -761,6 +792,8 @@ class HistoryModal extends Modal {
       placeholder: "Search conversation titles",
       cls: "codex-wide",
     });
+    this.search.setAttribute("aria-label", "Search conversation titles");
+    this.search.focus();
     this.search.addEventListener("input", () => {
       this.contentEl.ownerDocument.defaultView?.clearTimeout(this.timer);
       this.timer = this.contentEl.ownerDocument.defaultView?.setTimeout(
@@ -776,7 +809,7 @@ class HistoryModal extends Modal {
           void this.load(false);
         }),
       );
-    this.list = this.contentEl.createDiv();
+    this.list = this.contentEl.createDiv({ cls: "codex-history-list" });
     void this.load(false);
   }
   async load(more: boolean) {
@@ -834,7 +867,11 @@ class HistoryModal extends Modal {
       }
       if (!threads.length && !more)
         this.list.createEl("p", {
-          text: "No conversations for this working folder.",
+          text: this.search.value
+            ? "No matching conversations. Try a different title."
+            : this.archived
+              ? "No archived conversations in this folder."
+              : "No conversations in this folder yet.",
         });
       if (this.cursor)
         button(this.list, "Load more", () => void this.load(true)).addClass(
@@ -1057,124 +1094,158 @@ class CodexSettingsTab extends PluginSettingTab {
     super(app, plugin);
   }
   getSettingDefinitions(): {
-    name: string;
-    desc?: string;
-    render: (row: Setting) => void;
+    type: "group";
+    heading: string;
+    items: {
+      name: string;
+      desc?: string;
+      render: (row: Setting) => void;
+    }[];
   }[] {
     const settings = this.plugin.settings;
     return [
       {
-        name: "Provider",
-        desc: "Each provider keeps its own model, permissions, and last conversation. Uses the installed CLI and its existing login; no credentials are stored by this plugin.",
-        render: (row) => {
-          row.addDropdown((d) =>
-            d
-              .addOption("codex", "Codex CLI")
-              .addOption("claude", "Claude Code CLI")
-              .setValue(settings.provider)
-              .onChange(async (value) => {
-                if (value !== "codex" && value !== "claude") return;
-                try {
-                  await this.plugin
-                    .open()
-                    .then((view) => view?.changeProvider(value));
-                } finally {
-                  d.setValue(this.plugin.settings.provider);
-                }
-              }),
-          );
-        },
+        type: "group",
+        heading: "Provider and connection",
+        items: [
+          {
+            name: "Provider",
+            desc: "Each provider has its own model, permissions, and chat history. The plugin uses your CLI login and stores no credentials.",
+            render: (row) => {
+              row.addDropdown((d) =>
+                d
+                  .addOption("codex", "Codex CLI")
+                  .addOption("claude", "Claude Code CLI")
+                  .setValue(settings.provider)
+                  .onChange(async (value) => {
+                    if (value !== "codex" && value !== "claude") return;
+                    try {
+                      await this.plugin
+                        .open()
+                        .then((view) => view?.changeProvider(value));
+                    } finally {
+                      d.setValue(this.plugin.settings.provider);
+                    }
+                  }),
+              );
+            },
+          },
+          {
+            name: "Claude Code executable",
+            desc: `Leave blank to find the Claude CLI automatically. This path applies only to ${platformName()}.`,
+            render: (row) => {
+              row.addText((t) =>
+                t
+                  .setPlaceholder("Auto-detect Claude CLI")
+                  .setValue(settings.claudeExecutable)
+                  .onChange(async (value) => {
+                    settings.claudeExecutable = value.trim();
+                    await this.plugin.save();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Codex executable",
+            desc: `Leave blank to find the Codex CLI automatically. This path applies only to ${platformName()}.`,
+            render: (row) => {
+              row.addText((t) =>
+                t
+                  .setPlaceholder("Auto-detect Codex CLI")
+                  .setValue(settings.executable)
+                  .onChange(async (value) => {
+                    settings.executable = value.trim();
+                    await this.plugin.save();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Working folder",
+            desc: `Tools and chat history use this folder on ${platformName()}. Leave blank to use the vault folder.`,
+            render: (row) => {
+              row.addText((t) =>
+                t
+                  .setPlaceholder("Vault folder")
+                  .setValue(settings.cwd)
+                  .onChange(async (value) => {
+                    settings.cwd = value.trim();
+                    await this.plugin.save();
+                  }),
+              );
+            },
+          },
+          {
+            name: "Connection",
+            desc: "Reconnect after changing the executable or working folder.",
+            render: (row) => {
+              row.addButton((b) =>
+                b.setButtonText("Reconnect").onClick(() => {
+                  this.plugin.client.disconnect();
+                  void this.plugin.open().then((view) => view?.connect());
+                }),
+              );
+            },
+          },
+        ],
       },
       {
-        name: "Claude Code executable",
-        desc: `Path for ${platformName()}. Blank discovers the installed Claude CLI on this system. Paths for other operating systems are kept separately. Existing Claude login is reused.`,
-        render: (row) => {
-          row.addText((t) =>
-            t
-              .setPlaceholder("Auto-detect Claude CLI")
-              .setValue(settings.claudeExecutable)
-              .onChange(async (value) => {
-                settings.claudeExecutable = value.trim();
-                await this.plugin.save();
-              }),
-          );
-        },
-      },
-      {
-        name: "Codex executable",
-        desc: `Path for ${platformName()}. Blank discovers the installed Codex CLI on this system. Paths for other operating systems are kept separately.`,
-        render: (row) => {
-          row.addText((t) =>
-            t
-              .setPlaceholder("Auto-detect Codex CLI")
-              .setValue(settings.executable)
-              .onChange(async (value) => {
-                settings.executable = value.trim();
-                await this.plugin.save();
-              }),
-          );
-        },
-      },
-      {
-        name: "Working folder",
-        desc: `Folder for ${platformName()}. Blank uses this vault's current location. This controls tools and conversation history. Paths for other operating systems are kept separately.`,
-        render: (row) => {
-          row.addText((t) =>
-            t
-              .setPlaceholder("Vault folder")
-              .setValue(settings.cwd)
-              .onChange(async (value) => {
-                settings.cwd = value.trim();
-                await this.plugin.save();
-              }),
-          );
-        },
-      },
-      {
-        name: "Export folder",
-        desc: "Vault-relative folder for conversation notes.",
-        render: (row) => {
-          row.addText((t) =>
-            t.setValue(settings.exportFolder).onChange(async (value) => {
-              settings.exportFolder = value;
-              await this.plugin.save();
-            }),
-          );
-        },
-      },
-      {
-        name: "Attachment size limit",
-        desc: "Maximum total characters attached to one message. Files are attached explicitly; the vault is not uploaded automatically.",
-        render: (row) => {
-          row.addText((t) =>
-            t
-              .setValue(String(settings.maxContextChars))
-              .onChange(async (value) => {
-                const n = Number(value);
-                if (Number.isFinite(n) && n >= 1000 && n <= 500000) {
-                  settings.maxContextChars = Math.round(n);
+        type: "group",
+        heading: "Notes and attachments",
+        items: [
+          {
+            name: "Export folder",
+            desc: "Vault-relative folder for conversation notes.",
+            render: (row) => {
+              row.addText((t) =>
+                t.setValue(settings.exportFolder).onChange(async (value) => {
+                  settings.exportFolder = value;
                   await this.plugin.save();
-                }
-              }),
-          );
-        },
+                }),
+              );
+            },
+          },
+          {
+            name: "Attachment size limit",
+            desc: "Enter 1,000 to 500,000 characters per message. The plugin does not upload the entire vault automatically.",
+            render: (row) => {
+              row.addText((t) => {
+                const input = t.inputEl;
+                input.type = "number";
+                input.min = "1000";
+                input.max = "500000";
+                input.required = true;
+                input.addEventListener("blur", () => {
+                  if (!input.validity.valid) {
+                    new Notice("Enter a whole number from 1,000 to 500,000.");
+                    t.setValue(String(settings.maxContextChars));
+                  }
+                });
+                t.setValue(String(settings.maxContextChars)).onChange(async () => {
+                  if (!input.validity.valid) return;
+                  settings.maxContextChars = input.valueAsNumber;
+                  await this.plugin.save();
+                });
+              });
+            },
+          },
+        ],
       },
       {
-        name: "Connection",
-        desc: "Reconnect after changing the executable or working folder.",
-        render: (row) => {
-          row.addButton((b) =>
-            b.setButtonText("Reconnect").onClick(() => {
-              this.plugin.client.disconnect();
-              void this.plugin.open().then((view) => view?.connect());
-            }),
-          );
-        },
-      },
-      {
-        name: "Permissions and capabilities",
-        desc: "Desktop only. Codex agent mode uses its workspace sandbox. Claude manual mode uses Claude tool permissions, not an OS sandbox; its read-only mode restricts tools and blocks writes, shell commands, and unknown tools. Loaded CLI hooks and settings remain part of your trusted CLI configuration. Cloud tasks, VS Code editor actions, and rich MCP app widgets are unavailable. CLI configuration, skills, and MCP servers are shared with your other Codex clients.",
-        render: () => {},
+        type: "group",
+        heading: "Access",
+        items: [
+          {
+            name: "Tool permissions",
+            desc: "Codex agent mode uses a workspace sandbox. Claude manual mode uses tool permissions without an OS sandbox. Claude read-only mode blocks writes, shell commands, and unknown tools.",
+            render: () => {},
+          },
+          {
+            name: "CLI settings and limits",
+            desc: "Your CLI settings and hooks still apply. Codex shares configuration, skills, and MCP servers with your other clients. This desktop plugin does not support cloud tasks, VS Code actions, or rich MCP widgets.",
+            render: () => {},
+          },
+        ],
       },
     ];
   }
@@ -1182,10 +1253,13 @@ class CodexSettingsTab extends PluginSettingTab {
   display() {
     const c = this.containerEl;
     c.empty();
-    for (const definition of this.getSettingDefinitions()) {
-      const row = new Setting(c).setName(definition.name);
-      if (definition.desc) row.setDesc(definition.desc);
-      definition.render(row);
+    for (const group of this.getSettingDefinitions()) {
+      new Setting(c).setName(group.heading).setHeading();
+      for (const definition of group.items) {
+        const row = new Setting(c).setName(definition.name);
+        if (definition.desc) row.setDesc(definition.desc);
+        definition.render(row);
+      }
     }
   }
 }
@@ -1233,7 +1307,8 @@ class CodexView extends ItemView {
   private selectionIntent?: ReturnType<typeof selectionGesture>;
   private menuSelectionCleanup?: () => void;
   private pending: ClientRequest[] = [];
-  private requestModal?: RequestModal;
+  private requestArea!: HTMLElement;
+  private requestCard?: RequestCard;
   private closed = false;
   private connectedOnce = false;
   private renderTimer?: number;
@@ -1249,7 +1324,7 @@ class CodexView extends ItemView {
     this.turns.reset();
     this.updateBusy();
     this.pending = [];
-    this.requestModal?.close();
+    this.requestCard?.cancelWithoutResponse();
   };
   constructor(
     leaf: WorkspaceLeaf,
@@ -1290,16 +1365,17 @@ class CodexView extends ItemView {
         }),
       "Conversation history",
     );
+    const more = button(actions, "", () => this.menu(), "Conversation actions");
     for (const [control, icon, label] of [
       [newButton, "square-pen", "New conversation"],
       [historyButton, "history", "Conversation history"],
+      [more, "ellipsis", "Conversation actions"],
     ] as const) {
       control.addClass("codex-header-icon");
       control.setAttribute("aria-label", label);
       setIcon(control, icon);
       control.querySelector("svg")?.setAttribute("aria-hidden", "true");
     }
-    button(actions, "⋯", () => this.menu(), "Conversation actions");
     this.status = root.createDiv({
       cls: "codex-status",
       text: `Connecting to local ${this.plugin.providerLabel}…`,
@@ -1307,12 +1383,13 @@ class CodexView extends ItemView {
     });
     this.transcript = root.createDiv({ cls: "codex-transcript" });
     this.emptyState();
+    this.requestArea = root.createDiv({ cls: "codex-requests" });
     const composer = root.createDiv({ cls: "codex-composer" });
     this.attachmentsEl = composer.createDiv({ cls: "codex-attachments" });
     this.input = composer.createEl("textarea", {
       cls: "codex-input",
-      placeholder: `Ask ${this.plugin.providerLabel}…`,
       attr: {
+        placeholder: `Ask ${this.plugin.providerLabel}…`,
         "aria-label": `Message to ${this.plugin.providerLabel}`,
         rows: "3",
       },
@@ -1443,7 +1520,7 @@ class CodexView extends ItemView {
     this.menuSelectionCleanup?.();
     this.contentEl.ownerDocument.defaultView?.clearTimeout(this.renderTimer);
     this.picker?.close(false);
-    this.requestModal?.close();
+    this.requestCard?.close();
     for (const p of this.pending) {
       try {
         this.plugin.client.rejectRequest(
@@ -1503,10 +1580,15 @@ class CodexView extends ItemView {
     });
   }
   private emptyState() {
-    this.transcript.createDiv({
-      cls: "codex-empty",
-      text: "Ask about a note, explore an idea, or work on files. Attach a note or selection below to include its current text. Read-only is the default.",
+    const start = this.transcript.createDiv({ cls: "codex-empty" });
+    const icon = start.createDiv({ cls: "codex-welcome-icon" });
+    setIcon(icon, "messages-square");
+    start.createEl("strong", { text: `Ask ${this.plugin.providerLabel}` });
+    start.createEl("p", {
+      text: "Start with a question or use + to attach a file or selection.",
     });
+    button(start, "Attach current note", () => void this.attachActive());
+    start.createEl("small", { text: "Ctrl or Cmd + Enter to send" });
   }
   async guard(work: () => Promise<unknown>) {
     try {
@@ -2034,8 +2116,13 @@ class CodexView extends ItemView {
           ? "Claude Code can use tools without normal permission prompts. This is not an operating-system sandbox. Existing settings and hooks still apply. Only enable this for work you trust."
           : "Codex commands can access files outside this vault and use the network without approval. Only enable this for work you trust.",
     });
+    const actions = modal.contentEl.createDiv({ cls: "modal-button-container" });
+    button(actions, "Keep current permissions", () => {
+      modal.close();
+      this.modeButton.focus();
+    });
     button(
-      modal.contentEl,
+      actions,
       "Enable full access",
       () =>
         void this.guard(async () => {
@@ -2048,11 +2135,7 @@ class CodexView extends ItemView {
           modal.close();
           this.modeButton.focus();
         }),
-    );
-    button(modal.contentEl, "Keep current permissions", () => {
-      modal.close();
-      this.modeButton.focus();
-    });
+    ).addClass("mod-warning");
     modal.open();
   }
   private skillToken() {
@@ -2748,7 +2831,7 @@ class CodexView extends ItemView {
           this.renderAttachments();
         },
         `Remove ${a.label}`,
-      );
+      ).setAttribute("aria-label", `Remove ${a.label}`);
     }
   }
   private async send() {
@@ -3138,8 +3221,8 @@ class CodexView extends ItemView {
         );
     } else if (method === "serverRequest/resolved") {
       this.pending = this.pending.filter((m) => m.id !== p.requestId);
-      if (this.requestModal && this.requestModal.message.id === p.requestId)
-        this.requestModal.cancelWithoutResponse();
+      if (this.requestCard && this.requestCard.message.id === p.requestId)
+        this.requestCard.cancelWithoutResponse();
     }
   }
   private onRequest(value: unknown) {
@@ -3177,26 +3260,35 @@ class CodexView extends ItemView {
     this.showRequest();
   }
   private showRequest() {
-    if (this.requestModal || !this.pending.length || this.closed) return;
+    if (this.requestCard || !this.pending.length || this.closed) return;
     const m = this.pending.shift()!;
+    const client = this.plugin.client;
     this.status.setText("Waiting for your input or approval");
-    this.requestModal = new RequestModal(
-      this.app,
+    this.requestCard = new RequestCard(
+      this.requestArea.createEl("section", {
+        cls: "codex-request-card",
+        attr: { "aria-label": "Pending request" },
+      }),
       m,
       (result) => {
         try {
-          this.plugin.client.respond(m.id, result);
+          client.respond(m.id, result);
         } catch (e) {
           new Notice(errorMessage(e));
         }
       },
       () => {
-        this.requestModal = undefined;
+        this.requestCard = undefined;
+        if (
+          !this.closed &&
+          this.status.textContent === "Waiting for your input or approval"
+        )
+          this.status.setText(this.turnId ? "Working" : "Ready");
         this.showRequest();
       },
       this.items.get(jsonText(m.params.itemId)),
     );
-    this.requestModal.open();
+    this.requestCard.render();
   }
   runAction(action: string) {
     if (action === "rename") this.renameConversation();
@@ -3464,7 +3556,13 @@ class CodexView extends ItemView {
     );
   }
   private requireIdle() {
-    if (this.turnId || this.starting || this.operation || this.pastingImages)
+    if (
+      this.turnId ||
+      this.starting ||
+      this.operation ||
+      this.pastingImages ||
+      this.requestCard
+    )
       throw new Error("Stop the current turn before this action.");
   }
   private async review() {

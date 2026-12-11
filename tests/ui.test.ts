@@ -739,6 +739,20 @@ test("composer switches between send, stop, and steering during a turn", async (
   assert.equal(send.hidden, false);
   assert.equal(send.getAttribute("aria-label"), "Send");
 });
+test("attaching the open note keeps the draft and does not send it", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  h.app.workspace.getActiveFile = () => new host.TFile("Example.md", "Notes");
+  const input = document.querySelector<HTMLTextAreaElement>(".codex-input")!;
+  input.value = "My draft";
+  click("Attach current note");
+  await flush();
+  assert.match(document.querySelector(".codex-chip")!.textContent!, /Example.md/);
+  assert.equal(input.value, "My draft");
+  assert.equal(document.activeElement, input);
+  assert.ok(!h.client.calls.some((call) => call.method === "turn/start"));
+});
+
 test("history searches working folder and resumes selected paginated conversation", async (t) => {
   const h = await harness();
   t.after(() => h.view.onClose());
@@ -777,6 +791,7 @@ test("history searches working folder and resumes selected paginated conversatio
     h.client.calls.find((c) => c.method === "thread/list")!.params.cwd,
     "/vault",
   );
+  assert.equal(document.activeElement, document.querySelector(".modal input[type=search]"));
   click("History test", document.querySelector(".modal")!);
   await flush();
   assert.equal(h.plugin.settings.lastThreadId, "history-1");
@@ -843,7 +858,7 @@ test("full-history export reads additional pages and saves Markdown through vaul
     }
   };
   await h.view.resume("history-1");
-  click("⋯");
+  click("Conversation actions");
   click("Export conversation to note");
   await flush();
   assert.equal(h.created.length, 1);
@@ -855,7 +870,7 @@ test("full-history export reads additional pages and saves Markdown through vaul
       h.created[0].text.indexOf("Recent answer"),
   );
 });
-test("approval dismiss denies once; resolved requests do not send duplicate denial; unrelated thread rejected", async (t) => {
+test("inline approval denies once; resolved requests do not send duplicate denial; unrelated thread rejected", async (t) => {
   const h = await harness();
   t.after(() => h.view.onClose());
   await h.view.ensureThread();
@@ -865,7 +880,11 @@ test("approval dismiss denies once; resolved requests do not send duplicate deni
     params: { threadId: "thread-1", command: "echo safe" },
   });
   await flush();
-  assert.match(document.querySelector(".modal")!.textContent!, /echo safe/);
+  assert.equal(document.querySelector(".modal"), null);
+  assert.match(
+    document.querySelector(".codex-view .codex-request-card")!.textContent!,
+    /echo safe/,
+  );
   click("Deny");
   assert.deepEqual(h.client.responses, [
     { id: 12, result: { decision: "decline" } },
@@ -875,9 +894,18 @@ test("approval dismiss denies once; resolved requests do not send duplicate deni
     method: "item/fileChange/requestApproval",
     params: { threadId: "thread-1" },
   });
+  h.client.emit("request", {
+    id: 33,
+    method: "item/commandExecution/requestApproval",
+    params: { threadId: "thread-1", command: "echo next" },
+  });
   await flush();
+  assert.equal(document.querySelectorAll(".codex-request-card").length, 1);
   event(h.client, "serverRequest/resolved", { requestId: 13 });
-  assert.equal(document.querySelector(".modal"), null);
+  assert.match(
+    document.querySelector(".codex-request-card")!.textContent!,
+    /echo next/,
+  );
   assert.equal(h.client.responses.length, 1);
   h.client.emit("request", {
     id: 14,
@@ -885,6 +913,12 @@ test("approval dismiss denies once; resolved requests do not send duplicate deni
     params: { threadId: "another-thread", permissions: {} },
   });
   assert.equal(h.client.rejected[0].id, 14);
+  await h.view.onClose();
+  assert.equal(document.querySelector(".codex-request-card"), null);
+  assert.deepEqual(h.client.responses.at(-1), {
+    id: 33,
+    result: { decision: "decline" },
+  });
 });
 test("Codex approvals show the proposed patch or the shell command they actually authorize", async (t) => {
   const h = await harness();
@@ -911,7 +945,7 @@ test("Codex approvals show the proposed patch or the shell command they actually
     params: { threadId: "thread-1", itemId: "note-patch" },
   });
   await flush();
-  let modal = document.querySelector(".modal")!;
+  let modal = document.querySelector(".codex-request-card")!;
   assert.match(modal.textContent!, /Review Codex file changes/);
   assert.equal(
     modal.querySelector("details[open] summary")?.textContent,
@@ -939,7 +973,7 @@ test("Codex approvals show the proposed patch or the shell command they actually
     },
   });
   await flush();
-  modal = document.querySelector(".modal")!;
+  modal = document.querySelector(".codex-request-card")!;
   assert.match(modal.textContent!, /Allow Codex to run a command\?/);
   assert.match(modal.textContent!, /Working directory: \/vault/);
   const commandDetails = modal.querySelector("details")!;
@@ -977,7 +1011,11 @@ test("structured user input submits selected answer; permission grant is scoped 
     },
   });
   await flush();
-  const select = document.querySelector(".modal select") as HTMLSelectElement;
+  const select = document.querySelector(".codex-request-card select") as HTMLSelectElement;
+  assert.equal(select.getAttribute("aria-label"), "Which scope?");
+  click("Submit answers");
+  assert.equal(document.activeElement, select);
+  assert.equal(h.client.responses.length, 0);
   select.value = "Note";
   click("Submit answers");
   assert.deepEqual(h.client.responses[0], {
@@ -1006,7 +1044,7 @@ test("review reapplies newly selected read-only policy before starting reviewer"
   h.plugin.settings.access = "read-only";
   h.client.handler = (method) =>
     method === "review/start" ? { turn: { id: "review-turn" } } : undefined;
-  click("⋯");
+  click("Conversation actions");
   click("Review uncommitted Git changes");
   await flush();
   const resume = h.client.calls.find((c) => c.method === "thread/resume")!;
@@ -1215,16 +1253,16 @@ test("Claude approval shows provider/file target and multi-select question retur
   });
   await flush();
   assert.match(
-    document.querySelector(".modal")!.textContent!,
+    document.querySelector(".codex-request-card")!.textContent!,
     /Review Claude Code file changes/,
   );
   assert.match(
-    document.querySelector(".modal")!.textContent!,
+    document.querySelector(".codex-request-card")!.textContent!,
     /File: \/vault\/A.md/,
   );
   assert.deepEqual(
     Array.from(
-      document.querySelectorAll(".modal details[open] pre"),
+      document.querySelectorAll(".codex-request-card details[open] pre"),
       (el) => el.textContent,
     ),
     ["Before", "After"],
@@ -1252,7 +1290,7 @@ test("Claude approval shows provider/file target and multi-select question retur
     },
   });
   await flush();
-  const select = document.querySelector(".modal select") as HTMLSelectElement;
+  const select = document.querySelector(".codex-request-card select") as HTMLSelectElement;
   assert.equal(select.multiple, true);
   select.options[0].selected = true;
   select.options[1].selected = true;
