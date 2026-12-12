@@ -1030,13 +1030,14 @@ test("Codex approvals show the proposed patch or the shell command they actually
   modal = document.querySelector(".codex-request-card")!;
   assert.match(modal.textContent!, /Allow Codex to run a command\?/);
   assert.match(modal.textContent!, /Working directory: \/vault/);
-  const commandDetails = modal.querySelector("details")!;
-  assert.equal(commandDetails.open, false);
-  assert.equal(
-    commandDetails.querySelector("summary")?.textContent,
-    "Command to run",
-  );
-  assert.equal(commandDetails.querySelector("pre")?.textContent, command);
+  assert.equal(modal.querySelector(".codex-request-reason")?.textContent, "Save the note");
+  assert.equal(modal.querySelector(".codex-request-command")?.textContent, command);
+  assert.doesNotMatch(modal.textContent!, /threadId/);
+  click("Details", modal);
+  const raw = document.querySelector(".modal .codex-inspect")!.textContent!;
+  assert.equal(JSON.parse(raw).command, command);
+  assert.equal(h.client.responses.some((r: { id: unknown }) => r.id === 32), false);
+  document.querySelector(".modal")!.remove();
   click("Run command once");
   assert.deepEqual(h.client.responses.at(-1), {
     id: 32,

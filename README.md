@@ -79,7 +79,7 @@ The providers have different execution boundaries; the labels describe those dif
 | Full access / Bypass approvals | Codex sandbox restrictions removed                                                                     | Claude `bypassPermissions`, subject to Claude's remaining rules and managed restrictions                                                                                          |
 | Plan                           | Codex collaboration Plan mode                                                                          | Claude `plan` permission/workflow mode; read-only tool restrictions still apply when selected                                                                                     |
 
- Selecting full access/bypass requires an explicit confirmation. Controls are locked during execution, and each new turn reapplies the selected policy. File approvals show the target and proposed changes when provided. Shell approvals show the working directory and the command, with long commands collapsed under **Command to run**. **Full request** shows the original approval parameters. File and command approvals apply once, additional permissions apply for the current turn, and closing the prompt denies the request. User questions support choices, multiple selections when requested, and free text where permitted.
+ Selecting full access/bypass requires an explicit confirmation. Controls are locked during execution, and each new turn reapplies the selected policy. File approvals show the target and proposed changes when provided. Shell approvals show the working directory and the command inline. Select **Details** to inspect the original request in a separate window. File and command approvals apply once, additional permissions apply for the current turn, and closing the prompt denies the request. User questions support choices, multiple selections when requested, and free text where permitted.
 
 **Claude's tool restrictions are not an OS sandbox or a guarantee that all local activity is read-only.** The SDK intentionally loads the normal `claude_code` system prompt and user/project/local settings so your CLAUDE.md, skills, MCP configuration, and customizations work. Existing CLI hooks/settings can run their own code outside the plugin's tool guard, and manual mode honors already configured allow rules. Treat that configuration as trusted, just as when running Claude Code yourself. The plugin does not use `--bare`, which would bypass normal OAuth login.
 
@@ -131,7 +131,7 @@ npm ci --omit=optional
 npm rebuild esbuild
 npm run check          # typecheck, production builds, transport/adapter/view tests
 npm run dev            # watch the plugin
-npm run bundle         # dist/connect-with-ai-0.5.9.zip
+npm run bundle         # dist/connect-with-ai-0.5.10.zip
 ```
 
 `npm ci --omit=optional` avoids downloading Anthropic's optional native CLI packages. Rebuilding esbuild supplies its own platform build executable. The JavaScript SDK is embedded in `main.js` with scoped Node timers/AbortSignal for Electron; it never replaces renderer globals. No native CLI binary is embedded or silently downloaded at runtime.

@@ -389,6 +389,7 @@ class RequestCard {
   private readonly contentEl: HTMLElement;
   private readonly actionsEl: HTMLElement;
   constructor(
+    private app: App,
     private cardEl: HTMLElement,
     public message: ClientRequest,
     private reply: (result: Record<string, unknown>) => void,
@@ -642,9 +643,8 @@ class RequestCard {
     let title = `${provider} requests approval`;
     let allow = "Allow once";
 
-    if (reason.length > 240 || /[\r\n]/.test(reason))
-      detail(this.contentEl, "Reason for request", reason);
-    else if (reason) this.contentEl.createEl("p", { text: reason });
+    if (reason)
+      this.contentEl.createEl("p", { cls: "codex-request-reason", text: reason });
     if (patch || claudeEdit) {
       title = `Review ${provider} file changes`;
       allow = "Allow changes once";
@@ -675,7 +675,10 @@ class RequestCard {
       allow = "Run command once";
       const cwd = jsonText(p.cwd) || jsonText(this.item?.cwd);
       if (cwd)
-        this.contentEl.createEl("p", { text: `Working directory: ${cwd}` });
+        this.contentEl.createEl("p", {
+          cls: "codex-request-cwd",
+          text: `Working directory: ${cwd}`,
+        });
       if (p.additionalPermissions != null)
         detail(
           this.contentEl,
@@ -683,8 +686,11 @@ class RequestCard {
           JSON.stringify(p.additionalPermissions, null, 2),
         ).open = true;
       if (command) {
-        const preview = detail(this.contentEl, "Command to run", command);
-        preview.open = command.length <= 160 && !/[\r\n]/.test(command);
+        this.contentEl.createEl("pre", {
+          cls: "codex-request-command",
+          text: command,
+          attr: { "aria-label": "Command to run" },
+        });
       } else {
         this.contentEl.createEl("p", { text: "Command preview unavailable." });
       }
@@ -694,7 +700,12 @@ class RequestCard {
         this.contentEl.createEl("p", { text: `File: ${input.file_path}` });
     }
     this.titleEl.setText(title);
-    detail(this.contentEl, "Full request", JSON.stringify(p, null, 2));
+    const icon = this.titleEl.createSpan();
+    icon.setAttribute("aria-hidden", "true");
+    setIcon(icon, "shield");
+    button(this.actionsEl, "Details", () =>
+      new InfoModal(this.app, "Full request", JSON.stringify(p, null, 2)).open(),
+    ).addClass("codex-request-details");
     button(this.actionsEl, "Deny", () => this.respond(this.deny()));
     button(this.actionsEl, allow, () =>
       this.respond(
@@ -3311,6 +3322,7 @@ class CodexView extends ItemView {
     const client = this.plugin.client;
     this.status.setText("Waiting for your input or approval");
     this.requestCard = new RequestCard(
+      this.app,
       this.requestArea.createEl("section", {
         cls: "codex-request-card",
         attr: { "aria-label": "Pending request" },

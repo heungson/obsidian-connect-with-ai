@@ -16,7 +16,6 @@
   align-items: center;
   gap: 8px;
   padding-bottom: 8px;
-  border-bottom: 1px solid var(--background-modifier-border);
 }
 .codex-header strong {
   white-space: nowrap;
@@ -139,7 +138,6 @@
 }
 .codex-activity {
   margin: 22px 0 16px;
-  border-bottom: 1px solid var(--background-modifier-border);
   padding-bottom: 6px;
 }
 .codex-activity > summary {
@@ -193,9 +191,9 @@ button.codex-response-selection-action[hidden] {
 }
 .codex-userMessage .codex-message {
   white-space: pre-wrap;
-  background: var(--background-secondary);
-  padding: 10px;
-  border-radius: 8px;
+  background: color-mix(in srgb, var(--text-normal) 8%, var(--background-primary));
+  padding: 9px 15px;
+  border-radius: 18px;
   max-height: 220px;
   overflow: auto;
   max-width: 85%;
@@ -223,41 +221,88 @@ button.codex-response-selection-action[hidden] {
   display: none;
 }
 .codex-requests {
-  margin-top: auto;
+  width: 100%;
+  max-width: 660px;
+  margin: auto auto 4px;
   flex: none;
 }
 .codex-request-card {
   border: 1px solid var(--background-modifier-border);
-  border-inline-start: 3px solid var(--interactive-accent);
-  border-radius: var(--radius-m);
-  background: var(--background-secondary);
-  padding: 10px 12px;
+  border-radius: 18px;
+  background: color-mix(in srgb, var(--text-normal) 4%, var(--background-primary));
+  padding: 14px;
+  box-shadow: 0 4px 18px rgb(0 0 0 / 7%);
 }
 .codex-request-card h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-size: var(--font-ui-small);
+  color: var(--text-normal);
+  font-size: var(--font-ui-medium);
   font-weight: var(--font-semibold);
+  line-height: 1.35;
+}
+.codex-request-card h3 > span {
+  order: -1;
+  display: flex;
+  color: var(--text-muted);
+}
+.codex-request-card h3 svg {
+  width: 17px;
+  height: 17px;
 }
 .codex-request-body {
-  margin-top: 6px;
-  max-height: clamp(76px, 32vh, 15rem);
+  margin: 10px 0 12px;
+  max-height: clamp(84px, 36vh, 18rem);
+  scrollbar-width: thin;
+  scrollbar-color: var(--background-modifier-border) transparent;
   overflow: auto;
   overflow-wrap: anywhere;
   overscroll-behavior: contain;
+  line-height: 1.55;
+  user-select: text;
 }
 .codex-request-body p {
-  margin: 0 0 6px;
+  margin: 0 0 8px;
+  white-space: pre-wrap;
 }
-.codex-request-body summary {
+.codex-request-cwd,
+.codex-userMessage summary {
+  font-size: var(--font-ui-smaller);
+  color: var(--text-muted);
+}
+.codex-view .codex-activity > summary,
+.codex-view :is(.codex-request-body, .codex-userMessage) summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   cursor: pointer;
   color: var(--text-muted);
+  list-style: none;
+}
+.codex-view :is(.codex-request-body, .codex-userMessage, .codex-activity) summary::after {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+}
+.codex-view :is(.codex-request-body, .codex-userMessage, .codex-activity) details[open] > summary::after,
+.codex-activity[open] > summary::after {
+  transform: rotate(135deg);
 }
 .codex-request-body select[multiple] {
   height: auto;
 }
 .codex-request-body pre {
   max-height: none;
-  padding: 8px;
+  margin: 0;
+  border-radius: 10px;
+  padding: 10px 12px;
+  font: var(--font-ui-smaller)/1.55 var(--font-monospace);
+  overflow-wrap: anywhere;
   background: var(--background-primary);
   white-space: pre-wrap;
   user-select: text;
@@ -271,7 +316,39 @@ button.codex-response-selection-action[hidden] {
 }
 .codex-request-card > .codex-actions {
   justify-content: flex-end;
-  margin-top: 8px;
+}
+.codex-request-card > .codex-actions button {
+  padding: 6px 12px;
+  border-radius: 20px;
+  box-shadow: none;
+  font-size: var(--font-ui-smaller);
+  background: var(--background-modifier-hover);
+  color: var(--text-normal);
+}
+.codex-request-card > .codex-actions button.codex-request-details {
+  margin-right: auto;
+  background: transparent;
+  color: var(--text-muted);
+  padding-inline: 4px;
+}
+.codex-request-card > .codex-actions button.mod-cta {
+  background: var(--text-normal);
+  color: var(--background-primary);
+}
+.codex-request-card > .codex-actions button:hover {
+  opacity: 0.8;
+}
+.codex-view:has(.codex-request-card) .codex-input:placeholder-shown:not(:focus) {
+  min-height: 32px;
+  height: 32px;
+}
+@container (max-width: 320px) {
+  .codex-request-card {
+    padding: 10px;
+  }
+  .codex-request-card > .codex-actions button {
+    padding-inline: 8px;
+  }
 }
 .codex-message table {
   display: block;
