@@ -32,6 +32,9 @@ export class CodexClient extends EventEmitter {
   private buffer = "";
   private connecting?: Promise<void>;
   ready = false;
+  get executableRemoved() {
+    return this.ready && !!this.child && !existsSync(this.child.spawnfile);
+  }
   stderr = "";
   constructor(
     private command: () => string,

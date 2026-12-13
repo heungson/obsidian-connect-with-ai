@@ -1431,7 +1431,50 @@ test("+ menu retains only its current pointerdown selection despite UI focus col
     "ASTER-592",
   );
 });
-test("slash skill autocomplete filters discovered Codex skills and inserts the provider syntax", async (t) => {
+test("a removed Codex executable reconnects and resumes before sending once", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  await h.view.resume("thread-1");
+  h.client.calls.length = 0;
+  Object.assign(h.client, { executableRemoved: true });
+  h.client.connect = async () => {
+    assert.equal(h.client.ready, false);
+    h.client.ready = true;
+  };
+  document.querySelector("textarea")!.value = "Continue";
+  await h.view.send();
+  assert.deepEqual(h.client.calls.map((c) => c.method), ["thread/resume", "turn/start"]);
+  assert.equal(h.client.calls[1].params.threadId, "thread-1");
+});
+test("copy retrieves the selected reply's current Markdown", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  const copied: string[] = [];
+  navigator.clipboard.writeText = async (text) => { copied.push(text); };
+  h.view.putItem({ type: "agentMessage", id: "a", text: "partial" });
+  h.view.putItem({ type: "agentMessage", id: "a", text: "**한글**" });
+  h.view.putItem({ type: "agentMessage", id: "b", text: "later" });
+  await flush();
+  assert.equal(document.querySelectorAll(".codex-copy-response").length, 2);
+  click("Copy response");
+  await flush();
+  assert.deepEqual(copied, ["**한글**"]);
+});
+test("dollar picker includes standalone local commands without a slash button", async (t) => {
+  const h = await harness();
+  t.after(() => h.view.onClose());
+  assert.equal(document.querySelector('button[aria-label="Chat commands"]'), null);
+  const input = document.querySelector("textarea")!;
+  input.focus();
+  input.value = "$hist";
+  input.setSelectionRange(5, 5);
+  input.dispatchEvent(new Event("input"));
+  await flush();
+  assert.equal(document.querySelector(".codex-skill-name")?.textContent, "/history");
+  input.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
+  assert.equal(input.value, "/history ");
+});
+test("dollar skill autocomplete filters discovered Codex skills and inserts the provider syntax", async (t) => {
   const h = await harness();
   t.after(() => h.view.onClose());
   h.client.handler = (method) =>
@@ -1450,7 +1493,7 @@ test("slash skill autocomplete filters discovered Codex skills and inserts the p
       : undefined;
   const input = document.querySelector("textarea") as HTMLTextAreaElement;
   input.focus();
-  input.value = "Please /be";
+  input.value = "Please $be";
   input.setSelectionRange(input.value.length, input.value.length);
   input.dispatchEvent(new Event("input", { bubbles: true }));
   await flush();

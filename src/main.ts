@@ -1316,7 +1316,11 @@ class CodexView extends ItemView {
   private skillMenu!: HTMLElement;
   private skillRequest = 0;
   private skillLookup?: Promise<Array<{ name: string; description: string }>>;
-  private skillResults: Array<{ name: string; description: string }> = [];
+  private skillResults: Array<{
+    name: string;
+    description: string;
+    local?: boolean;
+  }> = [];
   private skillActive = 0;
   private skillSuppressed = false;
   private selectionIntent?: ReturnType<typeof selectionGesture>;
@@ -1483,9 +1487,6 @@ class CodexView extends ItemView {
     this.selectionButton.addEventListener("pointerdown", () =>
       this.captureSelectionIntent(),
     );
-    const commands = button(context, "", () => this.commandMenu(), "Chat commands");
-    commands.setAttribute("aria-label", "Chat commands");
-    setIcon(commands, "slash");
     const note = button(
       context,
       "",
@@ -2178,7 +2179,11 @@ class CodexView extends ItemView {
   private skillToken() {
     const end = this.input.selectionStart;
     if (end !== this.input.selectionEnd) return;
-    const match = this.input.value.slice(0, end).match(/(?:^|\s)\/([\w:-]*)$/);
+    const pattern =
+      this.plugin.settings.provider === "codex"
+        ? /(?:^|\s)\$([\w:-]*)$/
+        : /(?:^|\s)\/([\w:-]*)$/;
+    const match = this.input.value.slice(0, end).match(pattern);
     if (!match) return;
     return {
       start: end - match[1].length - 1,
@@ -2256,6 +2261,24 @@ class CodexView extends ItemView {
       this.skillResults = skills.filter((skill) =>
         skill.name.toLowerCase().includes(token.query),
       );
+      if (
+        !this.input.value.slice(0, token.start).trim() &&
+        !this.input.value.slice(token.end).trim()
+      ) {
+        for (const [name, description] of [
+          ["/new", "New conversation"],
+          ["/history", "Conversation history"],
+          ["/review", "Review Git changes"],
+          ["/skills", "Discover skills"],
+          ["/mcp", "MCP servers and tools"],
+          ["/status", "Account and usage limits"],
+          ["/export", "Export to note"],
+          ["/help", "Command help"],
+        ]) {
+          if (name.includes(token.query))
+            this.skillResults.push({ name, description, local: true });
+        }
+      }
       this.skillActive = 0;
       this.renderSkillMenu();
     } catch {
@@ -2267,10 +2290,15 @@ class CodexView extends ItemView {
   }
   private renderSkillMenu(message = "No matching skills") {
     this.skillMenu.empty();
-    this.skillMenu.createDiv({ cls: "codex-skill-heading", text: "Skills" });
+    this.input.removeAttribute("aria-activedescendant");
     if (!this.skillResults.length)
       this.skillMenu.createDiv({ cls: "codex-skill-empty", text: message });
     this.skillResults.forEach((skill, index) => {
+      if (!index || skill.local !== this.skillResults[index - 1].local)
+        this.skillMenu.createDiv({
+          cls: "codex-skill-heading",
+          text: skill.local ? "Chat commands" : "Skills",
+        });
       const row = this.skillMenu.createDiv({
         cls: "codex-skill-option",
         attr: {
@@ -2279,7 +2307,7 @@ class CodexView extends ItemView {
           "aria-selected": String(index === this.skillActive),
         },
       });
-      row.createSpan({ cls: "codex-skill-name", text: `/${skill.name}` });
+      row.createSpan({ cls: "codex-skill-name", text: this.skillLabel(skill) });
       row.createSpan({
         cls: "codex-skill-description",
         text: skill.description,
@@ -2297,13 +2325,16 @@ class CodexView extends ItemView {
         `codex-skill-${this.skillActive}`,
       );
   }
+  private skillLabel(skill: { name: string; local?: boolean }) {
+    if (skill.local) return skill.name;
+    return (this.plugin.settings.provider === "codex" ? "$" : "/") + skill.name;
+  }
   private chooseSkill(index: number) {
     const token = this.skillToken();
     const skill = this.skillResults[index];
     if (!token || !skill) return;
-    const prefix = this.plugin.settings.provider === "codex" ? "$" : "/";
     this.input.setRangeText(
-      `${prefix}${skill.name} `,
+      this.skillLabel(skill) + " ",
       token.start,
       token.end,
       "end",
@@ -2909,6 +2940,9 @@ class CodexView extends ItemView {
     }
     await this.guard(async () => {
       const client = this.plugin.client;
+      if (!this.turnId && "executableRemoved" in client && client.executableRemoved)
+        client.disconnect();
+      const resume = !client.ready && this.plugin.settings.provider === "codex";
       await client.connect();
       if (client !== this.plugin.client || this.starting || this.operation)
         return;
@@ -2916,6 +2950,8 @@ class CodexView extends ItemView {
       this.starting = true;
       this.updateBusy();
       try {
+        if (resume && this.threadId) await this.resume(this.threadId, true);
+        if (this.closed || this.turnId && !steer) return;
         await this.ensureThread();
         const input = buildInput(prompt, this.attachments);
         let result: unknown;
@@ -3045,6 +3081,17 @@ class CodexView extends ItemView {
                 : "Plan",
         });
         body = outer.createDiv({ cls: "codex-message" });
+        if (item.type === "agentMessage" && !isCommentary) {
+          const copy = button(
+            outer,
+            "",
+            () => void this.copyResponse(item.id),
+            "Copy response",
+          );
+          copy.addClass("codex-copy-response");
+          copy.setAttribute("aria-label", "Copy response");
+          setIcon(copy, "copy");
+        }
       } else if (item.type === "reasoning") {
         body = outer.createDiv({ cls: "codex-message" });
       } else {
@@ -3374,38 +3421,19 @@ class CodexView extends ItemView {
     ).open();
   }
   private async copyLatestResponse() {
+    const latest = [...this.items.values()]
+      .filter((i) => i.type === "agentMessage")
+      .at(-1);
+    await this.copyResponse(latest?.id);
+  }
+  private async copyResponse(id?: string) {
     await this.guard(async () => {
-      const text = [...this.items.values()]
-        .filter((i) => i.type === "agentMessage")
-        .at(-1)?.text;
+      const text = id && this.items.get(id)?.text;
       if (!text) throw new Error("No response to copy.");
-      await navigator.clipboard.writeText(text);
+      const clipboard = this.contentEl.ownerDocument.defaultView!.navigator.clipboard;
+      await clipboard.writeText(text);
       new Notice("Response copied");
     });
-  }
-  private commandMenu() {
-    const menu = new Menu();
-    for (const [command, description] of [
-      ["/new", "New conversation"],
-      ["/history", "Conversation history"],
-      ["/review", "Review Git changes"],
-      ["/skills", "Discover skills"],
-      ["/mcp", "MCP servers and tools"],
-      ["/status", "Account and usage limits"],
-      ["/export", "Export to note"],
-      ["/help", "Command help"],
-    ])
-      menu.addItem((i) =>
-        i.setTitle(`${command} · ${description}`).onClick(() => {
-          this.localCommand(command);
-        }),
-      );
-    menu.showAtMouseEvent(
-      new MouseEvent("click", {
-        clientX: this.contentEl.getBoundingClientRect().left + 30,
-        clientY: this.input.getBoundingClientRect().top,
-      }),
-    );
   }
   private localCommand(text: string): boolean {
     const command = text.toLowerCase();

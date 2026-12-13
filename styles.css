@@ -136,6 +136,21 @@
 .codex-item {
   margin-bottom: 20px;
 }
+.codex-item button.codex-copy-response {
+  width: 28px;
+  height: 28px;
+  padding: 6px;
+  color: var(--text-muted);
+  background: transparent;
+  box-shadow: none;
+}
+.codex-item button.codex-copy-response:hover {
+  color: var(--text-normal);
+  background: var(--background-modifier-hover);
+}
+.codex-activity-items .codex-copy-response {
+  display: none;
+}
 .codex-activity {
   margin: 22px 0 16px;
   padding-bottom: 6px;

@@ -263,3 +263,16 @@ test("relative path overrides fail without searching a different PATH binary", (
       /Relative CLI paths.*absolute local executable path/,
     );
 });
+
+test("a removed Store version falls back only to the complete local Codex install", () => {
+  const old = "C:\\Program Files\\WindowsApps\\OpenAI.Codex_26.1209.2770.0_x64__2p2nqsd0c76g0\\app\\resources\\codex.exe";
+  const bin = windows.env!.LOCALAPPDATA + "\\Programs\\OpenAI\\Codex\\bin\\";
+  const files = new Set([bin + "codex.exe"]);
+  const context = { ...windows, isFile: (path: string) => files.has(path) };
+  assert.throws(() => findExecutable(old, "codex", context));
+  files.add(bin + "codex-code-mode-host.exe");
+  assert.equal(findExecutable(old, "codex", context), bin + "codex.exe");
+  assert.throws(() => findExecutable("C:\\custom\\codex.exe", "codex", context));
+  files.add(old);
+  assert.equal(findExecutable(old, "codex", context), old);
+});

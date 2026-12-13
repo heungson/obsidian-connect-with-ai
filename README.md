@@ -52,7 +52,7 @@ The header uses a pencil-in-square icon for **New conversation** and a clock-arr
 
 Command-palette actions include **Open chat**, **Show conversation history**, **New chat**, **Export conversation to note**, **Copy latest response**, **Review changes**, **Rename conversation**, provider switching, and note/selection attachments.
 
-The **/ Commands** menu lists local client commands:
+Click **Copy response** under a reply to copy its Markdown. Type `$` in Codex or `/` in Claude to find skills. At the start of an empty message, the picker also lists local commands. Select one with Enter or Tab, then send it to run it.
 
 | Command    | Action                                  |
 | ---------- | --------------------------------------- |
@@ -131,7 +131,7 @@ npm ci --omit=optional
 npm rebuild esbuild
 npm run check          # typecheck, production builds, transport/adapter/view tests
 npm run dev            # watch the plugin
-npm run bundle         # dist/connect-with-ai-0.5.10.zip
+npm run bundle         # dist/connect-with-ai-0.5.11.zip
 ```
 
 `npm ci --omit=optional` avoids downloading Anthropic's optional native CLI packages. Rebuilding esbuild supplies its own platform build executable. The JavaScript SDK is embedded in `main.js` with scoped Node timers/AbortSignal for Electron; it never replaces renderer globals. No native CLI binary is embedded or silently downloaded at runtime.

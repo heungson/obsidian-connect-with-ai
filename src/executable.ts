@@ -151,6 +151,23 @@ export function findExecutable(
     const script = /\.(?:[cm]?js|cmd|bat)$/i.test(candidate);
     if (h.isFile(candidate, !script)) return candidate;
   }
+  // A Store update can remove the versioned package while Obsidian is open.
+  if (
+    h.platform === "win32" &&
+    program === "codex" &&
+    /^[a-z]:\\Program Files\\WindowsApps\\OpenAI\.Codex_[\d.]+_(?:x64|arm64)__2p2nqsd0c76g0\\app\\resources\\codex\.exe$/i.test(configured.trim())
+  ) {
+    const local = envValue(h.env, "LOCALAPPDATA", true);
+    if (local && h.path.isAbsolute(local)) {
+      const bin = h.path.join(local, "Programs", "OpenAI", "Codex", "bin");
+      const cli = h.path.join(bin, "codex.exe");
+      if (
+        h.isFile(cli, true) &&
+        h.isFile(h.path.join(bin, "codex-code-mode-host.exe"), true)
+      )
+        return cli;
+    }
+  }
   throw new Error(
     configured.trim()
       ? `${program} executable is not an accessible regular file: ${configured}. Correct its local path, or clear the setting to auto-detect.`
